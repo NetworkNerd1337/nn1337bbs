@@ -6,9 +6,12 @@ body { display: flex; align-items: center; justify-content: center; font-family:
 #wrap { display: inline-block; border: 2px solid #0000aa; padding: 6px 8px 0; background: #000; }
 #screen { font-size: 16px; line-height: 1; height: 25em; width: 80ch; overflow-y: auto; overflow-x: hidden; white-space: pre; cursor: text; scrollbar-width: thin; scrollbar-color: #555 #000; }
 #screen div { height: 1em; }
-#bar { display: flex; justify-content: space-between; gap: 2ch; font-size: 16px; line-height: 1.25; margin: 6px -8px 0; padding: 0 8px; background: #0000aa; color: #55ffff; white-space: nowrap; overflow: hidden; }
+/* width 0 + min-width: the bar takes the terminal's width and never widens it (its text is clipped instead). */
+#bar { width: 0; min-width: calc(100% + 16px); display: flex; justify-content: space-between; gap: 2ch; font-size: 16px; line-height: 1.25; margin: 6px -8px 0; padding: 0 8px; background: #0000aa; color: #55ffff; white-space: nowrap; overflow: hidden; }
 #bar a { color: #ffff55; }
 #status { color: #ffffff; }
+#paste { font: inherit; color: #ffff55; background: none; border: 0; padding: 0 1ch; margin: 0; cursor: pointer; }
+#paste:active { color: #ffffff; }
 #upbox { display: block; font-size: 16px; padding: 4px 0; color: #ffff55; background: #000; }
 #upbox[hidden] { display: none; }
 #upbox input { font: inherit; color: #aaa; }
