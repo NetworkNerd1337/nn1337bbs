@@ -63,7 +63,8 @@ and ignored by real terminals: `ESC _ D<ms> ESC \` (pause, used for animation) a
 `nn1337.py` is the stdlib-only terminal client. Both implement the same protocol; change one, change the
 other. Browsers hold the session token only in an HttpOnly SameSite=Strict cookie; the CLI gets it in the
 JSON body and sends `X-NN-Session`. Every POST must carry an `X-NN-Client` header (CSRF guard). The CSP in
-`.htaccess` forbids inline script/style, so `term.js` only sets classes and CSSOM properties.
+`.htaccess` forbids inline script/style, so `term.js` only sets classes and CSSOM properties. Assets are
+cached for a week, so bump the `?v=` on `term.js`/`term.css` in `index.html` whenever either changes.
 
 ### Auth
 `Screens/Login.php` owns logon, registration, mandatory TOTP enrolment and the forced password change.
