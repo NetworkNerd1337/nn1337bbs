@@ -1,0 +1,21 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, zip, mbstring, openssl
+      - name: Syntax check
+        run: find . -name '*.php' -not -path './storage/*' -print0 | xargs -0 -n1 php -l > /dev/null
+      - name: Validate bundled doors
+        run: for d in doors/*/; do php bin/door-lint.php "$d"; done
+      - name: Tests
+        run: php tests/run.php
+      - name: Terminal client compiles
+        run: python3 -m py_compile nn1337.py

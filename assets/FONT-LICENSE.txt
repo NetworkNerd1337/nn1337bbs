@@ -1,0 +1,4 @@
+vga.woff2 is "PxPlus IBM VGA 8x16" from The Ultimate Oldschool PC Font Pack v2.2
+(c) 2016-2020 VileR, https://int10h.org/oldschool-pc-fonts/
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+Converted from TTF to WOFF2; glyphs unmodified.

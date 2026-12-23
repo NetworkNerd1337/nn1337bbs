@@ -1,0 +1,100 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+NN1337 BBS: a TriBBS-styled bulletin board served over HTTPS. Plain PHP 8 (no Composer, no build step),
+MySQL in production, SQLite for tests and local dev. The repository root is the web root.
+
+## Commands
+
+```bash
+php tests/run.php                  # whole suite, in-memory SQLite
+php tests/run.php locp             # one file: tests/test_<name>.php  (auth, bbs, door, locp)
+NN_VERBOSE=1 php tests/run.php     # list every passing check too
+NN_TEST_DSN='mysql:host=127.0.0.1;dbname=nn_test;charset=utf8mb4' NN_TEST_USER=u NN_TEST_PASS=p php tests/run.php   # same suite on MySQL (drops all tables in that DB)
+php bin/door-lint.php doors/locp   # compile/validate a door directory; this is exactly the upload validator
+php bin/make-locp-art.php          # regenerate doors/locp/art/* (all of that directory is generated)
+php -S 127.0.0.1:8000 -t .         # dev server; needs ./config.php (see README)
+python3 nn1337.py http://127.0.0.1:8000/   # terminal client against the dev server
+find . -name '*.php' -not -path './storage/*' -print0 | xargs -0 -n1 php -l   # syntax check (CI does this)
+```
+
+There is no linter or formatter configured. CI (`.github/workflows/ci.yml`) runs the syntax check, door
+lint and the test suite.
+
+## Architecture
+
+### One request = one turn
+`api.php` is the only endpoint. The client POSTs `{input}`; `NN\App::handle()` runs and returns
+`{out, prompt, download, bye}` where `out` is ANSI text and `prompt.mode` (`key`, `line`, `pass`, `pause`,
+`upload`) tells the client what to collect next. There is no long-lived process and no socket: a caller's
+entire position lives in the `sessions.state` JSON (`$app->S`).
+
+Screens are classes in `app/Screens/`, steps are their `s_<name>(?string $in)` methods. `$S['mod']` /
+`$S['step']` name the method that receives the *next* input. A step must end in exactly one of:
+`$a->ask(step, mode)` (stop and wait), `$a->go(Mod, step)` (chain immediately), `$a->call()/ret()`
+(subroutine via `$S['stack']`, used by `Editor`), or `$a->pager()/pause()`. Per-screen scratch data is
+`$S['d']`; `go()` with a third argument replaces it. Because every step is re-entered from a fresh PHP
+process, anything needed later must be put in `$S`, never in object properties.
+
+Input conventions the clients rely on: for `line`/`pass` the *client* echoes and adds the newline; for
+`key` the *server* echoes the key. `hello: true` (page load) resets a session to a safe screen.
+
+### Output is pipe codes
+Screens write `|NN` pipe codes (`|00`-`|15` fg in CGA order, `|16`-`|23` bg, `|CL`); `NN\Ansi::pipe()`
+turns them into SGR. All untrusted text (handles, messages, door input) must go through `Ansi::esc()` /
+`Screen::e()` first - it strips control characters and neutralises pipe codes. Output is UTF-8; CP437
+glyphs are written as their Unicode equivalents. Two private APC sequences are understood by both clients
+and ignored by real terminals: `ESC _ D<ms> ESC \` (pause, used for animation) and `ESC _ F<name> ESC \`
+(web-only screen effect).
+
+### Clients
+`index.html` + `assets/term.js` is a hand-written ANSI terminal (80 columns, scrollback, VGA webfont) and
+`nn1337.py` is the stdlib-only terminal client. Both implement the same protocol; change one, change the
+other. Browsers hold the session token only in an HttpOnly SameSite=Strict cookie; the CLI gets it in the
+JSON body and sends `X-NN-Session`. Every POST must carry an `X-NN-Client` header (CSRF guard). The CSP in
+`.htaccess` forbids inline script/style, so `term.js` only sets classes and CSSOM properties.
+
+### Auth
+`Screens/Login.php` owns logon, registration, mandatory TOTP enrolment and the forced password change.
+A user row is only created after the enrolment code verifies. TOTP secrets are AES-256-GCM sealed with
+`config.app_key` (`Crypto`), backup codes are stored as keyed HMACs, used TOTP steps are remembered
+(`totp_last_step`) so a code cannot be replayed, the session token is rotated at logon, and failures are
+throttled per handle and per IP in `login_attempts`. `Totp` and `Qr` are in-house (no dependencies);
+`tests/test_auth.php` pins their behaviour.
+
+### Door engine (`app/Door/`)
+Doors are data, not code. `Compiler` reads a door directory (`door.md` manifest, `scenes/*.md`,
+`data/*.md` tables, `art/*`) and emits a flat instruction list per scene with resolved jumps; **compiling
+is the validator** - unknown directives/functions, bad jumps, non-whitelisted files, escape sequences and
+size limits are all compile errors and nothing is installed. `Expr` is the expression parser/evaluator
+(AST of plain arrays, so it survives `json_encode`). `Package` handles zip uploads (two-pass, never
+`extractTo`) and copies the door plus `compiled.json` into storage. `Runtime` executes one turn: it
+resumes at `scene + pc` from `$S['door']`, runs until a `@pause/@key/@input/@menu`, and enforces step,
+output and delay budgets. Player variables are one JSON row per (door, user) in `door_state`; `user_id 0`
+holds the door's globals. The language reference for door authors is `doors/example/door.md` - update it
+whenever a directive or function changes (`Expr::FUNCS` is the function whitelist).
+
+`doors/*/` in the repo are the bundled **global** doors. `doors/locp` (Legend of the Crimson Packet) is a
+full game written only in DoorScript; its monster/master tables in `data/foes.md` are balanced against
+the level-up formulas in `scenes/people.md` (`won_master`) - change them together.
+
+### Database
+`Schema::TABLES` is one portable DDL (placeholders `{PK}`, `{TEXT}`) for both drivers; `migrate()` is
+idempotent `CREATE TABLE IF NOT EXISTS`, so adding a column to an existing table needs an explicit
+`ALTER` there. Timestamps are unix ints (UTC). Write SQL that runs on both MySQL and SQLite: no
+`ON DUPLICATE KEY`/`ON CONFLICT`, no `FOR UPDATE`; bind `LIMIT` values as ints.
+
+### Deploy and self-upgrade
+Hostinger Git auto-deploy copies the repo into `public_html` on push. `Setup::ensure()` runs on every
+request and compares `Setup::version()` (the `VERSION` file plus mtimes of `doors/`, `Schema.php`,
+`Compiler.php`) with `storage/.installed`; on a mismatch it migrates, seeds, and reinstalls bundled doors.
+So schema or door changes need no server-side step - but they must be safe to run against live data.
+Config (`../nn1337bbs.config.php`) and storage (`../nn1337bbs-storage/`) sit above the web root and are
+never in Git; `.htaccess` additionally denies `app/`, `bin/`, `doors/`, `tests/` and every `.php` except
+`api.php`. When adding a new web-reachable file type or path, check those rewrite rules.
+
+Security level 255 is sysop (`App::SYSOP`); new callers get 10; conferences, file areas and the sysop
+screens gate on it.
