@@ -160,18 +160,35 @@
     var v = kbd.value; kbd.value = '';
     for (var i = 0; i < v.length; i++) if (v[i] >= ' ') key(v[i]);
   });
-  kbd.addEventListener('paste', function (e) { if (prompt && prompt.mode === 'pass') return; });
+  // Paste. The keyboard input is off-screen, so a phone's long-press menu has nothing to offer Paste on:
+  // the [PASTE] button reads the clipboard instead, and falls back to a native box that can be pasted into.
+  function typeText(s) {
+    for (var i = 0; i < s.length; i++) if (s[i] >= ' ' && s[i] !== '\x7f') key(s[i]);   // never a newline: the caller presses Enter
+  }
+  document.getElementById('paste').addEventListener('click', function () {
+    if (busy || closed || !prompt || (prompt.mode !== 'line' && prompt.mode !== 'pass')) { focus(); return; }
+    var ask = function () { var v = window.prompt('Paste here, then tap OK'); if (v) typeText(v); focus(); };
+    if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(function (v) { if (v) typeText(v); else ask(); focus(); }, ask);
+    else ask();
+  });
   function focus() { if (document.activeElement !== fileEl) kbd.focus({ preventScroll: true }); }
-  document.addEventListener('click', function (e) { if (e.target.tagName !== 'A' && e.target !== fileEl && !window.getSelection().toString()) focus(); });
+  document.addEventListener('click', function (e) { if (e.target.tagName !== 'A' && e.target.tagName !== 'BUTTON' && e.target !== fileEl && !window.getSelection().toString()) focus(); });
   document.addEventListener('keydown', function (e) { if (document.activeElement !== kbd && document.activeElement !== fileEl && !e.ctrlKey && !e.metaKey) focus(); });
 
-  // Scale the 80x25 grid to the viewport in whole-ish steps (the font is a pixel font).
+  // Scale the 80x25 grid to the viewport in whole steps (the font is a pixel font). Sizes below 16px are even,
+  // because glyphs are half the font size wide and a half pixel gets rounded. The result is measured rather
+  // than trusted: on a phone an overflowing page widens the layout viewport, so innerWidth alone overstates it.
+  var wrap = document.getElementById('wrap'), bar = document.getElementById('bar');
   function fit() {
-    var w = window.innerWidth - 24, h = window.innerHeight - 60;
-    var size = Math.floor(Math.min(w / (COLS * 0.5), h / ROWS));
-    size = size >= 32 ? 32 : size >= 24 ? 24 : size >= 16 ? 16 : Math.max(7, size);
-    screen.style.fontSize = size + 'px';
-    document.getElementById('bar').style.fontSize = Math.min(16, Math.max(9, size)) + 'px';
+    var w = Math.min(window.innerWidth, document.documentElement.clientWidth || 1e9, (window.screen && window.screen.width) || 1e9);
+    var want = Math.floor(Math.min((w - 24) / (COLS * 0.5), (window.innerHeight - 60) / ROWS)), sizes = [32, 24, 16, 14, 12, 10, 8, 6];
+    for (var i = 0; i < sizes.length; i++) {
+      var size = sizes[i];
+      if (size > want && i < sizes.length - 1) continue;
+      screen.style.fontSize = size + 'px';
+      bar.style.fontSize = Math.min(16, Math.max(9, size)) + 'px';
+      if (wrap.offsetWidth <= w) break;
+    }
   }
   window.addEventListener('resize', fit); fit();
 
