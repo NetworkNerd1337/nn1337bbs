@@ -64,9 +64,17 @@ php bin/make-locp-art.php    # regenerate the game's art after editing the gener
 
 ## Deployment
 
-Hostinger Git auto-deploy publishes the repository into `public_html` on every push to the deployed
-branch. There is nothing to run on the server afterwards: the first request after a deploy notices the new
-code, migrates the schema and reinstalls the bundled doors.
+The live site's `public_html` is a Git clone of this repository (hPanel: Websites, Manage, Advanced, Git).
+Publishing a change is a `git pull` of the deployed branch on the server, started in one of three ways:
+
+* hPanel, Git, "Deploy" next to the repository (or the Hostinger API operation "Deploy website Git repository")
+* the auto-deployment webhook hPanel shows for the repository, added to GitHub under Settings, Webhooks,
+  so that every push deploys by itself
+* Hostinger's GitHub integration, once the Hostinger GitHub app has been given access to this repository
+
+There is nothing to run on the server afterwards: the first request after a deploy notices the new
+code, migrates the schema and reinstalls the bundled doors. `.htaccess` keeps `.git/` and all source
+directories unreachable from the web.
 
 Two things live **outside** the repository, in the hosting account's home directory (above every web root):
 

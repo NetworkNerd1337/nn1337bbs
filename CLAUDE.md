@@ -88,7 +88,7 @@ idempotent `CREATE TABLE IF NOT EXISTS`, so adding a column to an existing table
 `ON DUPLICATE KEY`/`ON CONFLICT`, no `FOR UPDATE`; bind `LIMIT` values as ints.
 
 ### Deploy and self-upgrade
-Hostinger Git auto-deploy copies the repo into `public_html` on push. `Setup::ensure()` runs on every
+The live `public_html` is a Git clone of this repo; a deploy is a `git pull` there (see README). `Setup::ensure()` runs on every
 request and compares `Setup::version()` (the `VERSION` file plus mtimes of `doors/`, `Schema.php`,
 `Compiler.php`) with `storage/.installed`; on a mismatch it migrates, seeds, and reinstalls bundled doors.
 So schema or door changes need no server-side step - but they must be safe to run against live data.
