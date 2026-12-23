@@ -30,7 +30,11 @@ $a->send('F'); $out = $a->send('L');
 $guard = 0;
 while (!str_contains($out, 'You have killed') && !str_contains($out, 'You have been killed') && !str_contains($out, 'SOMETHING HAPPENS') && $guard++ < 60) $out = $a->send('A');
 ok($guard < 60, 'a forest fight (or event) resolves');
-ok($pv('Acid Burn')['ff'] === 14, 'forest fight consumed');
+// two of the random events ask a question of their own; answer it so the caller is not left at that prompt
+if (str_contains($out, 'Take the bet?')) $out = $a->send('N');
+if (str_contains($out, 'You may ask for')) $out = $a->send('S');
+// one hunt in ~43 meets the 'lost packet' event, which hands two fights back
+ok($pv('Acid Burn')['ff'] === (str_contains($out, 'You gain 2 forest fights') ? 16 : 14), 'forest fight consumed');
 // leave cleanly from wherever we are
 for ($i = 0; $i < 8 && !str_contains($a->last['out'], 'Door # or command'); $i++) $a->send($a->mode() === 'pause' ? '' : (str_contains($a->last['out'], 'Dark Fiber - your') ? 'R' : 'Q'));
 
