@@ -6,11 +6,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          # This repository uses SHA-256 object names, which checkout cannot fetch by commit id;
-          # naming the ref makes it fetch the branch or pull-request merge ref instead.
-          ref: ${{ github.ref }}
+      # This repository uses SHA-256 object names, which actions/checkout cannot clone,
+      # so fetch the pushed branch or the pull-request merge ref with plain git.
+      - name: Check out
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth=1 origin "+${{ github.ref }}:refs/remotes/origin/ci"
+          git checkout -q --detach refs/remotes/origin/ci
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
