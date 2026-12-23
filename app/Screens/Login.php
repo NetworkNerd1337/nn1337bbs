@@ -10,8 +10,16 @@ use NN\Totp;
 /** Logon, new-user registration, mandatory TOTP enrolment, forced password change, logoff. */
 final class Login extends Screen
 {
-    private const MAX_FAILS = 8;      // per handle / per IP in 15 minutes
-    private const RESERVED = ['new', 'all', 'guest', 'sysop', 'admin', 'root', 'system'];
+    /**
+     * Failed-logon limits per 15 minutes. A wrong password counts against handle+address, so a stranger cannot
+     * lock a caller out of their own account just by guessing at it; the address-wide and handle-wide limits
+     * are only backstops against guessing from many accounts or many addresses. A wrong second factor means
+     * the password is already known, so that limit is per handle whatever the address.
+     */
+    private const LIMITS = ['p' => 8, 'm' => 8, 'i' => 40, 'h' => 60];
+    private const MAX_REG_PER_HOUR = 10;                // new accounts per address
+    private const MAX_PASS_BYTES = 72;                  // bcrypt ignores everything after this
+    private const RESERVED = ['new', 'all', 'guest', 'sysop', 'admin', 'root', 'system', 'administrator', 'operator', 'staff', 'moderator'];
 
     public function s_start(?string $in): void
     {
@@ -31,26 +39,32 @@ final class Login extends Screen
     public function s_handle(?string $in): void
     {
         $a = $this->a; $h = trim((string)$in);
-        if ($h === '') { $this->askHandle(); return; }
+        if ($h === '' || mb_strlen($h) > 20) { $this->askHandle(); return; }
         if (strtolower($h) === 'new') { $a->go('Login', 'new'); return; }
         $d = &$this->d(); $d['h'] = $h;
         $a->w('|11 Password|14: |07');
         $a->ask('pass', 'pass', ['max' => 128]);
     }
 
-    private function throttled(string $h): bool
+    /** @return array<string,string> limit kind => login_attempts key */
+    private function keys(string $h): array
     {
-        $a = $this->a; $since = $a->now - 900;
-        foreach (['h:' . mb_strtolower($h), 'i:' . $a->ip] as $k) {
-            if ((int)$a->db->val('SELECT COUNT(*) FROM login_attempts WHERE akey=? AND at>=?', [$k, $since]) >= self::MAX_FAILS) return true;
+        $h = mb_substr(mb_strtolower($h), 0, 20); $ip = substr($this->a->ip, 0, 45);
+        return ['p' => "p:$h|$ip", 'm' => "m:$h", 'i' => "i:$ip", 'h' => "h:$h"];
+    }
+    /** @param string $stage 'p' while checking the password, 'm' while checking the second factor */
+    private function throttled(string $h, string $stage): bool
+    {
+        $a = $this->a; $since = $a->now - 900; $keys = $this->keys($h);
+        foreach ($stage === 'm' ? ['m', 'i'] : ['p', 'i', 'h'] as $k) {
+            if ((int)$a->db->val('SELECT COUNT(*) FROM login_attempts WHERE akey=? AND at>=?', [$keys[$k], $since]) >= self::LIMITS[$k]) return true;
         }
         return false;
     }
-    private function fail(string $h, string $msg): void
+    private function fail(string $h, string $msg, string $stage): void
     {
-        $a = $this->a; $d = &$this->d();
-        $a->db->insert('login_attempts', ['akey' => 'h:' . mb_strtolower($h), 'at' => $a->now]);
-        $a->db->insert('login_attempts', ['akey' => 'i:' . $a->ip, 'at' => $a->now]);
+        $a = $this->a; $d = &$this->d(); $keys = $this->keys($h);
+        foreach ($stage === 'm' ? ['m', 'i'] : ['p', 'i', 'h'] as $k) $a->db->insert('login_attempts', ['akey' => $keys[$k], 'at' => $a->now]);
         $d['tries'] = ($d['tries'] ?? 0) + 1;
         $a->ln(); $a->ln(' |12' . $msg . '|07'); $a->ln();
         if ($d['tries'] >= 3) { $a->ln(' |04Too many attempts. Disconnecting.|07'); $a->go('Login', 'bye'); return; }
@@ -61,11 +75,11 @@ final class Login extends Screen
     public function s_pass(?string $in): void
     {
         $a = $this->a; $d = &$this->d(); $h = (string)($d['h'] ?? '');
-        if ($this->throttled($h)) { $a->ln(); $a->ln(' |12Too many failed logons. Try again in 15 minutes.|07'); $a->go('Login', 'bye'); return; }
+        if ($this->throttled($h, 'p')) { $a->ln(); $a->ln(' |12Too many failed logons. Try again in 15 minutes.|07'); $a->go('Login', 'bye'); return; }
         $u = $a->db->one('SELECT * FROM users WHERE handle_lc=?', [mb_strtolower($h)]);
         // Always run one hash verification so timing doesn't reveal whether the handle exists.
         $ok = password_verify((string)$in, $u['pass_hash'] ?? '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
-        if (!$u || !$ok || (int)$u['locked']) { $this->fail($h, 'Invalid handle or password.'); return; }
+        if (!$u || !$ok || (int)$u['locked']) { $this->fail($h, 'Invalid handle or password.', 'p'); return; }
         $d['uid'] = (int)$u['id'];
         if ((int)$u['totp_enabled']) {
             $a->w('|11 Authenticator code |03(or a backup code)|14: |07');
@@ -81,7 +95,8 @@ final class Login extends Screen
     {
         $a = $this->a; $d = &$this->d();
         $u = $a->db->one('SELECT * FROM users WHERE id=?', [(int)($d['uid'] ?? 0)]);
-        if (!$u || $this->throttled($u['handle'])) { $a->go('Login', 'bye'); return; }
+        if (!$u) { $a->go('Login', 'bye'); return; }
+        if ($this->throttled($u['handle'], 'm')) { $a->ln(); $a->ln(' |12Too many failed logons. Try again in 15 minutes.|07'); $a->go('Login', 'bye'); return; }
         $key = Crypto::key($a->cfg); $code = trim((string)$in); $ok = false;
         $secret = Crypto::open($u['totp_secret'], $key);
         if ($secret !== null && ($step = Totp::verify($secret, $code, (int)$u['totp_last_step'], $a->now))) {
@@ -97,7 +112,7 @@ final class Login extends Screen
                 $ok = true;
             }
         }
-        if (!$ok) { $this->fail($u['handle'], 'Invalid authentication code.'); return; }
+        if (!$ok) { $this->fail($u['handle'], 'Invalid authentication code.', 'm'); return; }
         $this->finish($u);
     }
 
@@ -124,6 +139,7 @@ final class Login extends Screen
     public function s_new(?string $in): void
     {
         $a = $this->a; $a->S['d'] = ['new' => 1];
+        if ($this->regCount() >= self::MAX_REG_PER_HOUR) { $a->ln(); $a->ln(' |12Too many new accounts from your address. Try again in an hour.|07'); $a->go('Login', 'bye'); return; }
         $a->header('New Caller Registration');
         $a->ln();
         foreach ([
@@ -139,13 +155,23 @@ final class Login extends Screen
         $a->w('|11 Pick a handle |03(2-20 chars, blank to abort)|14: |07');
         $a->ask('nh', 'line', ['max' => 20]);
     }
+    private function regCount(): int
+    {
+        return (int)$this->a->db->val('SELECT COUNT(*) FROM login_attempts WHERE akey=? AND at>=?', ['r:' . substr($this->a->ip, 0, 45), $this->a->now - 3600]);
+    }
+    /** Handles that would read as staff: a reserved word or the sysop's handle once punctuation and spacing are ignored. */
+    private function looksOfficial(string $h): bool
+    {
+        $n = static fn(string $s): string => (string)preg_replace('/[^a-z0-9]/', '', strtr(strtolower($s), '01i3457', 'olleast'));
+        return in_array($n($h), array_map($n, array_merge(self::RESERVED, [(string)$this->a->cfg['sysop']])), true);
+    }
     public function s_nh(?string $in): void
     {
         $a = $this->a; $h = trim(preg_replace('/\s+/', ' ', (string)$in));
         if ($h === '') { $a->go('Login', 'start'); return; }
         $err = null;
         if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9 _.\-]{1,19}$/', $h)) $err = 'Handles are 2-20 characters: letters, digits, space, _ . -';
-        elseif (in_array(strtolower($h), self::RESERVED, true)) $err = 'That handle is reserved.';
+        elseif ($this->looksOfficial($h)) $err = 'That handle is reserved.';
         elseif ($a->db->val('SELECT 1 FROM users WHERE handle_lc=?', [strtolower($h)])) $err = 'That handle is already taken.';
         if ($err) { $a->ln(" |12$err|07"); $a->w('|11 Pick a handle|14: |07'); $a->ask('nh', 'line', ['max' => 20]); return; }
         $d = &$this->d(); $d['handle'] = $h;
@@ -154,7 +180,7 @@ final class Login extends Screen
     public function s_ne(?string $in): void
     {
         $a = $this->a; $e = trim((string)$in);
-        if (!filter_var($e, FILTER_VALIDATE_EMAIL)) { $a->ln(' |12That does not look like an e-mail address.|07'); $a->w('|11 E-mail address|14: |07'); $a->ask('ne', 'line', ['max' => 120]); return; }
+        if (strlen($e) > 120 || !filter_var($e, FILTER_VALIDATE_EMAIL)) { $a->ln(' |12That does not look like an e-mail address.|07'); $a->w('|11 E-mail address|14: |07'); $a->ask('ne', 'line', ['max' => 120]); return; }
         $d = &$this->d(); $d['email'] = $e;
         $a->w('|11 Calling from |03(City, State)|14: |07'); $a->ask('nl', 'line', ['max' => 40]);
     }
@@ -171,7 +197,8 @@ final class Login extends Screen
     public function s_np(?string $in): void
     {
         $a = $this->a; $d = &$this->d(); $p = (string)$in;
-        if (mb_strlen($p) < 10 || strcasecmp($p, (string)($d['handle'] ?? '')) === 0) { $a->ln(' |12Passwords must be at least 10 characters and not your handle.|07'); $this->askNewPass(); return; }
+        if (mb_strlen($p) < 10 || strlen($p) > self::MAX_PASS_BYTES || strcasecmp($p, (string)($d['handle'] ?? '')) === 0) { $a->ln(' |12Passwords must be 10 to ' . self::MAX_PASS_BYTES . ' characters and not your handle.|07'); $this->askNewPass(); return; }
+        if (!empty($d['forced']) && $a->user && password_verify($p, (string)$a->user['pass_hash'])) { $a->ln(' |12Choose a password that is different from the temporary one.|07'); $this->askNewPass(); return; }
         $d['ph'] = password_hash($p, PASSWORD_DEFAULT);
         $a->w('|11 Type it again to verify|14: |07'); $a->ask('np2', 'pass', ['max' => 128]);
     }
@@ -180,7 +207,9 @@ final class Login extends Screen
         $a = $this->a; $d = &$this->d();
         if (!password_verify((string)$in, (string)($d['ph'] ?? ''))) { $a->ln(' |12Passwords did not match.|07'); unset($d['ph']); $this->askNewPass(); return; }
         if (!empty($d['forced'])) {                      // forced change for an existing account
+            if (!$a->user) { $a->go('Login', 'start'); return; }
             $a->db->update('users', ['pass_hash' => $d['ph'], 'must_change_pass' => 0], 'id=?', [(int)$a->user['id']]);
+            $a->dropOtherSessions((int)$a->user['id']);
             $a->ln(' |10Password changed.|07'); $a->S['d'] = [];
             $a->go('Login', 'logon'); return;
         }
@@ -218,8 +247,10 @@ final class Login extends Screen
         $mfa = ['totp_secret' => $d['sec'], 'totp_enabled' => 1, 'totp_last_step' => $step];
         if (!empty($d['new'])) {
             if ($a->db->val('SELECT 1 FROM users WHERE handle_lc=?', [strtolower($d['handle'])])) { $a->ln(' |12That handle was just taken. Start over.|07'); $a->go('Login', 'bye'); return; }
+            if ($this->regCount() >= self::MAX_REG_PER_HOUR) { $a->ln(' |12Too many new accounts from your address. Try again in an hour.|07'); $a->go('Login', 'bye'); return; }
             $uid = $a->db->insert('users', $mfa + ['handle' => $d['handle'], 'handle_lc' => strtolower($d['handle']), 'email' => $d['email'],
                 'location' => $d['loc'], 'pass_hash' => $d['ph'], 'level' => 10, 'created_at' => $a->now]);
+            $a->db->insert('login_attempts', ['akey' => 'r:' . substr($a->ip, 0, 45), 'at' => $a->now]);
         } else {
             $uid = (int)$d['uid'];
             $a->db->update('users', $mfa, 'id=?', [$uid]);
@@ -249,17 +280,25 @@ final class Login extends Screen
     {
         $a = $this->a;
         $a->user = $u; $a->rotate();
+        $a->dropOtherSessions((int)$u['id']);          // one node per caller, as on a real board
         $a->S['login_at'] = $a->now; $a->S['prev_on'] = (int)$u['last_on']; $a->S['stack'] = [];
         $a->db->q('UPDATE users SET calls=calls+1, last_on=? WHERE id=?', [$a->now, (int)$u['id']]);
         $a->db->insert('callers', ['user_id' => (int)$u['id'], 'handle' => $u['handle'], 'location' => $u['location'], 'node' => $a->node, 'at' => $a->now]);
-        $a->db->q('DELETE FROM login_attempts WHERE akey=?', ['h:' . $u['handle_lc']]);
-        if ((int)$u['must_change_pass']) {
-            $a->ln(); $a->ln(' |14You must choose a new password before continuing.|07');
-            $a->S['d'] = ['forced' => 1, 'handle' => $u['handle']];
-            $this->askNewPass(); return;
-        }
+        $keys = $this->keys($u['handle']);
+        $a->db->q('DELETE FROM login_attempts WHERE akey=? OR akey=?', [$keys['p'], $keys['m']]);
+        if ((int)$u['must_change_pass']) { $a->go('Login', 'forced'); return; }
         $a->S['d'] = [];
         $a->go('Login', 'logon');
+    }
+
+    /** Forced password change. App::handle() sends a caller back here until it is done. */
+    public function s_forced(?string $in): void
+    {
+        $a = $this->a;
+        if (!$a->user) { $a->go('Login', 'start'); return; }
+        $a->ln(); $a->ln(' |14You must choose a new password before continuing.|07');
+        $a->S['d'] = ['forced' => 1, 'handle' => $a->user['handle']];
+        $this->askNewPass();
     }
 
     public function s_logon(?string $in): void

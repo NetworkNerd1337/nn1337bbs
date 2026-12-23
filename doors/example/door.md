@@ -81,5 +81,8 @@ A variable that was never set is 0.
 ## Limits (the validator enforces these)
 
 Only .md/.ans/.txt/.anim files, 128 KB each, 2 MB per door. No escape sequences in scenes;
-art may use ANSI colour and cursor codes only. A door that runs 60,000 steps without asking
-the caller for a key is stopped. You may install up to 5 private doors.
+art may use ANSI colour and cursor codes only. A door that runs 60,000 steps or 3 seconds
+without asking the caller for a key is stopped. One expression may hold about 200 chained or
+nested operations - split longer ones over several @set lines. A door keeps at most 128 KB
+of variables per player, and posts at most 5 @news lines per turn (the newest 300 are kept).
+You may install up to 5 private doors.

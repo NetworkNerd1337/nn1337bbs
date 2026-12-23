@@ -88,7 +88,7 @@ final class Compiler
     {
         if (!mb_check_encoding($raw, 'UTF-8')) { $this->err('file is not valid UTF-8'); return []; }
         $raw = str_replace(["\r\n", "\r"], "\n", preg_replace('/^\xEF\xBB\xBF/', '', $raw));
-        if (preg_match('/[\x00-\x08\x0b-\x1f\x7f]/', $raw)) { $this->err('control/escape characters are not allowed here; use |NN colour codes, or put raw ANSI in art/'); return []; }
+        if (preg_match('/[\x00-\x08\x0b-\x1f\x7f]|\xc2[\x80-\x9f]/', $raw)) { $this->err('control/escape characters are not allowed here; use |NN colour codes, or put raw ANSI in art/'); return []; }
         return explode("\n", str_replace("\t", '    ', $raw));
     }
 

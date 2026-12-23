@@ -11,7 +11,7 @@ final class Sysop extends Screen
     public function __construct(App $a)
     {
         parent::__construct($a);
-        if (!$a->isSysop()) throw new \RuntimeException('sysop only');
+        if (!$a->isSysop()) throw new \RuntimeException('sysop only');   // App::handle() never routes a non-sysop here; this is the backstop
     }
     private function askLine(string $label, string $step, int $max = 60): void { $this->a->w("|11 $label|14: |07"); $this->a->ask($step, 'line', ['max' => $max]); }
     private function back(string $msg = ''): void { if ($msg !== '') $this->a->ln(" $msg|07"); $this->a->pause('Sysop', 'start'); }
@@ -75,11 +75,13 @@ final class Sysop extends Screen
             case 'R':
                 $tmp = rtrim(strtr(base64_encode(random_bytes(12)), '+/', 'xy'), '=');
                 $a->db->update('users', ['pass_hash' => password_hash($tmp, PASSWORD_DEFAULT), 'must_change_pass' => 1], 'id=?', [$uid]);
+                if ($uid !== (int)$a->user['id']) $a->db->q('DELETE FROM sessions WHERE user_id=?', [$uid]);
                 $this->back('|10Temporary password (shown once, must be changed at next logon): |15' . $tmp); return;
             case 'M':
                 if ($uid === (int)$a->user['id']) { $this->back('|12Use Your Settings to re-key your own authenticator.'); return; }
                 $a->db->update('users', ['totp_enabled' => 0, 'totp_secret' => ''], 'id=?', [$uid]);
                 $a->db->q('DELETE FROM backup_codes WHERE user_id=?', [$uid]);
+                $a->db->q('DELETE FROM sessions WHERE user_id=?', [$uid]);
                 $this->back('|10MFA cleared. The user must enrol a new authenticator at next logon.'); return;
         }
         $a->go('Sysop', 'start');

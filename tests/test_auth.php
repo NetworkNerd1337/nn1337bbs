@@ -19,7 +19,7 @@ $out = $s->send(NN\Totp::code($secret, intdiv(time(), 30)));
 has($out, 'Backup Codes', 'backup codes shown after enrolment');
 preg_match_all('/[A-Z2-9]{4}-[A-Z2-9]{4}/', $out, $codes); ok(count($codes[0]) === 10, 'ten backup codes');
 has($s->send(''), 'must choose a new password', 'temp password must be changed');
-has($s->send('short'), 'at least 10', 'weak password refused');
+has($s->send('short'), '10 to 72', 'weak password refused');
 $s->seq('a much better passphrase', 'a much better passphrase');
 has($s->log, 'Welcome, Sysop', 'sysop reaches the logon banner');
 has($s->send(''), 'Main Menu', 'main menu');

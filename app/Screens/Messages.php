@@ -25,6 +25,13 @@ final class Messages extends Screen
         $me = (int)$this->a->user['id'];
         return ['conf_id=? AND (to_id=? OR from_id=?)', [(int)$c['id'], $me, $me]];
     }
+    /** The author and the sysop may delete a message; so may the recipient of a piece of private mail. */
+    private function canDelete(array $m): bool
+    {
+        $a = $this->a; $me = (int)$a->user['id'];
+        if ((int)$m['from_id'] === $me || $a->isSysop()) return true;
+        return (int)$m['to_id'] === $me && (int)$a->db->val('SELECT is_mail FROM conferences WHERE id=?', [(int)$m['conf_id']]) === 1;
+    }
     private function lastRead(int $conf): int
     {
         return (int)$this->a->db->val('SELECT last_read FROM msg_ptrs WHERE user_id=? AND conf_id=?', [(int)$this->a->user['id'], $conf]);
@@ -118,7 +125,7 @@ final class Messages extends Screen
         $a->ln('|01 └' . str_repeat('─', 76) . '┘|07');
         foreach (Ansi::wrap($m['body'], 76) as $l) $a->ln(' |07' . $this->e($l));
         $a->ln();
-        $can = (int)$m['from_id'] === (int)$a->user['id'] || $a->isSysop();
+        $can = $this->canDelete($m);
         $a->w('|08[|14N|08]|03ext |08[|14P|08]|03rev |08[|14R|08]|03eply |08[|14A|08]|03gain ' . ($can ? '|08[|14D|08]|03elete ' : '') . '|08[|14Q|08]|03uit|14: |07');
         $a->ask('nav', 'key');
     }
@@ -133,7 +140,7 @@ final class Messages extends Screen
             case 'A': break;
             case 'R': if ($m) { $c = $a->db->one('SELECT * FROM conferences WHERE id=?', [(int)$m['conf_id']]); $this->compose($c, (int)$m['id'], $m); return; } break;
             case 'D':
-                if ($m && ((int)$m['from_id'] === (int)$a->user['id'] || $a->isSysop())) {
+                if ($m && $this->canDelete($m)) {
                     $a->db->q('DELETE FROM messages WHERE id=?', [(int)$m['id']]);
                     array_splice($d['ids'], $d['i'], 1);
                     if (!$d['ids']) { $a->go('Messages', 'start'); return; }

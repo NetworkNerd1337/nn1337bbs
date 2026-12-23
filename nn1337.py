@@ -22,7 +22,7 @@ import urllib.request
 DEFAULT = "https://nn1337bbs.ryanthomashuff.com/"
 # Only colour and cursor movement ever reach your terminal; anything else the server sends is dropped.
 SAFE = re.compile(r"\x1b\[[0-9;]{0,16}[mHfABCDJKsu]")
-TOKEN = re.compile(r"\x1b_([^\x1b]*)\x1b\\|\x1b\[[0-9;]*[A-Za-z]|\x1b.|[\x00-\x06\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]")
+TOKEN = re.compile(r"\x1b_([^\x1b]*)\x1b\\|\x1b\[[0-9;]*[A-Za-z]|\x1b.|[\x00-\x06\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f-\x9f]")
 
 try:
     import termios
@@ -87,9 +87,17 @@ class Board:
         return res
 
     def download(self, url, name):
-        name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(name)) or "download.bin"
+        # The name comes from the server: never a dot-file, never a path, and never over an existing file.
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(name)).lstrip(".") or "download.bin"
+        stem, ext = os.path.splitext(name)
+        n = 1
+        while os.path.exists(name):
+            name = "%s-%d%s" % (stem, n, ext)
+            n += 1
+        if not re.fullmatch(r"api\.php\?dl=[A-Za-z0-9]+", url):
+            raise OSError("unexpected download address")
         resp = self._open(urllib.request.Request(self.base + url))
-        with open(name, "wb") as f:
+        with open(name, "xb") as f:
             f.write(resp.read())
         return name
 

@@ -11,7 +11,7 @@ MySQL in production, SQLite for tests and local dev. The repository root is the 
 
 ```bash
 php tests/run.php                  # whole suite, in-memory SQLite
-php tests/run.php locp             # one file: tests/test_<name>.php  (auth, bbs, door, locp)
+php tests/run.php locp             # one file: tests/test_<name>.php  (auth, bbs, door, hardening, locp)
 NN_VERBOSE=1 php tests/run.php     # list every passing check too
 NN_TEST_DSN='mysql:host=127.0.0.1;dbname=nn_test;charset=utf8mb4' NN_TEST_USER=u NN_TEST_PASS=p php tests/run.php   # same suite on MySQL (drops all tables in that DB)
 php bin/door-lint.php doors/locp   # compile/validate a door directory; this is exactly the upload validator
@@ -22,7 +22,10 @@ find . -name '*.php' -not -path './storage/*' -print0 | xargs -0 -n1 php -l   # 
 ```
 
 There is no linter or formatter configured. CI (`.github/workflows/ci.yml`) runs the syntax check, door
-lint and the test suite.
+lint and the test suite on SQLite and again on MariaDB. MySQL strict mode raises errors SQLite does not
+(a value longer than its column, a multi-byte string cut mid-character), so bound every string by
+characters (`mb_substr`) before it reaches an insert. The checkout step is plain `git` because the
+repository uses SHA-256 object names, which `actions/checkout` cannot clone.
 
 ## Architecture
 
@@ -38,6 +41,11 @@ Screens are classes in `app/Screens/`, steps are their `s_<name>(?string $in)` m
 (subroutine via `$S['stack']`, used by `Editor`), or `$a->pager()/pause()`. Per-screen scratch data is
 `$S['d']`; `go()` with a third argument replaces it. Because every step is re-entered from a fresh PHP
 process, anything needed later must be put in `$S`, never in object properties.
+
+`App::handle()` also owns three cross-cutting rules, so screens need not repeat them: a logged-on caller's
+turns are serialised with a per-user file lock (overlapping requests would otherwise overwrite each other's
+state), a caller with `must_change_pass` set is routed to `Login::s_forced` whatever their saved position,
+and sessions that have not logged on are capped per address (`MAX_ANON_PER_IP`).
 
 Input conventions the clients rely on: for `line`/`pass` the *client* echoes and adds the newline; for
 `key` the *server* echoes the key. `hello: true` (page load) resets a session to a safe screen.
@@ -61,8 +69,11 @@ JSON body and sends `X-NN-Session`. Every POST must carry an `X-NN-Client` heade
 `Screens/Login.php` owns logon, registration, mandatory TOTP enrolment and the forced password change.
 A user row is only created after the enrolment code verifies. TOTP secrets are AES-256-GCM sealed with
 `config.app_key` (`Crypto`), backup codes are stored as keyed HMACs, used TOTP steps are remembered
-(`totp_last_step`) so a code cannot be replayed, the session token is rotated at logon, and failures are
-throttled per handle and per IP in `login_attempts`. `Totp` and `Qr` are in-house (no dependencies);
+(`totp_last_step`) so a code cannot be replayed, the session token is rotated at logon (which also ends the
+caller's other sessions, as do password and authenticator changes). Failures are counted in `login_attempts`
+under several keys (`Login::LIMITS`): wrong passwords per handle+address, so a stranger cannot lock someone
+out; wrong second factors per handle; plus address-wide and handle-wide backstops. The same table rate-limits
+registrations (`r:`) and re-authentication in Settings (`s:`). `Totp` and `Qr` are in-house (no dependencies);
 `tests/test_auth.php` pins their behaviour.
 
 ### Door engine (`app/Door/`)
@@ -73,7 +84,7 @@ size limits are all compile errors and nothing is installed. `Expr` is the expre
 (AST of plain arrays, so it survives `json_encode`). `Package` handles zip uploads (two-pass, never
 `extractTo`) and copies the door plus `compiled.json` into storage. `Runtime` executes one turn: it
 resumes at `scene + pc` from `$S['door']`, runs until a `@pause/@key/@input/@menu`, and enforces step,
-output and delay budgets. Player variables are one JSON row per (door, user) in `door_state`; `user_id 0`
+wall-clock, output, delay, saved-state and news budgets (the constants at the top of `Runtime`). Player variables are one JSON row per (door, user) in `door_state`; `user_id 0`
 holds the door's globals. The language reference for door authors is `doors/example/door.md` - update it
 whenever a directive or function changes (`Expr::FUNCS` is the function whitelist).
 

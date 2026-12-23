@@ -15,6 +15,7 @@ final class App
 {
     public const IDLE = 900;          // seconds before an idle session is dropped ("carrier lost")
     public const SYSOP = 255;
+    public const MAX_ANON_PER_IP = 40;   // sessions that have not logged on yet, per address
 
     public int $now;
     public ?array $user = null;
@@ -28,6 +29,8 @@ final class App
     public ?array $upload = null;
     public string $ip = '';
     private ?string $sid = null;
+    /** @var resource|null held until the request ends so one caller's turns never overlap */
+    private $lock = null;
     private bool $chain = false;
 
     public function __construct(public array $cfg, public Db $db) { $this->now = time(); }
@@ -117,6 +120,21 @@ final class App
         $this->db->q('UPDATE sessions SET id=? WHERE id=?', [$new, $this->sid]);
         $this->sid = $new; $this->newToken = $tok;
     }
+    /** End every other session of a user: at logon (one node per caller) and after a credential change. */
+    public function dropOtherSessions(int $uid): void
+    {
+        $this->db->q('DELETE FROM sessions WHERE user_id=? AND id<>?', [$uid, (string)$this->sid]);
+    }
+    /**
+     * Serialise the turns of one caller. Two overlapping requests would both start from the same saved
+     * state and the later save would silently undo the earlier one (or apply a door action twice).
+     */
+    private function lockUser(int $uid): void
+    {
+        if ($this->lock !== null) return;
+        $h = @fopen($this->storage('tmp') . '/u' . $uid . '.lock', 'c');
+        if ($h && flock($h, LOCK_EX)) $this->lock = $h;
+    }
 
     // --------------------------------------------------------------- request
     /** @param array $req token?, input?, hello?, upload?[name,tmp,size], ip? */
@@ -129,14 +147,24 @@ final class App
             $this->db->q('DELETE FROM login_attempts WHERE at < ?', [$this->now - 3600]);
         }
         $input = isset($req['input']) ? (string)$req['input'] : null;
-        if ($input !== null) $input = mb_substr(preg_replace('/[\x00-\x1f\x7f]/', '', mb_scrub($input)), 0, 500);
+        if ($input !== null) $input = mb_substr((string)preg_replace('/[\x00-\x1f\x7f]|\xc2[\x80-\x9f]/', '', mb_scrub($input)), 0, 500);
 
         $row = null;
         $tok = (string)($req['token'] ?? '');
         if (preg_match('/^[0-9a-f]{64}$/', $tok)) {
-            $row = $this->db->one('SELECT * FROM sessions WHERE id=? AND last_active>=?', [hash('sha256', $tok), $this->now - self::IDLE]);
+            $q = 'SELECT * FROM sessions WHERE id=? AND last_active>=?';
+            $row = $this->db->one($q, [hash('sha256', $tok), $this->now - self::IDLE]);
+            if ($row && (int)$row['user_id'] > 0) {          // re-read under the lock: an overlapping turn may have just saved
+                $this->lockUser((int)$row['user_id']);
+                $row = $this->db->one($q, [hash('sha256', $tok), $this->now - self::IDLE]);
+            }
         }
         $fresh = $row === null;
+        if ($fresh && (int)$this->db->val('SELECT COUNT(*) FROM sessions WHERE user_id=0 AND ip=? AND last_active>=?', [$this->ip, $this->now - self::IDLE]) >= self::MAX_ANON_PER_IP) {
+            // Every request without a token would otherwise add a session row (and take a node) for 15 minutes.
+            $this->ln(); $this->ln('|12 All nodes are busy for your address. Please try again in a few minutes.|07');
+            return ['out' => $this->out, 'prompt' => ['mode' => 'pause'], 'download' => null, 'bye' => true, 'token' => null];
+        }
         if ($fresh) {
             $tok = bin2hex(random_bytes(32));
             $this->sid = hash('sha256', $tok); $this->newToken = $tok;
@@ -162,13 +190,20 @@ final class App
             $this->ln(); $this->ln('|12Your time for this call has expired.|07');
             $this->S['mod'] = 'Login'; $this->S['step'] = 'bye'; $this->S['stack'] = []; $input = null;
         }
+        // A caller who still owes a password change may be nowhere but in that dialogue (or logging off),
+        // whatever the saved position says and however the request was phrased (a page reload sends hello).
+        if ($this->user && (int)$this->user['must_change_pass']
+            && !(($this->S['mod'] ?? '') === 'Login' && in_array($this->S['step'] ?? '', ['np', 'np2', 'forced', 'bye'], true) && empty($req['hello']))) {
+            $this->S['mod'] = 'Login'; $this->S['step'] = 'forced'; $this->S['stack'] = []; $this->S['d'] = []; $input = null;
+            unset($this->S['door'], $this->S['pg']);
+        }
 
         $n = 0;
         do {
             $this->chain = false;
             $cls = 'NN\\Screens\\' . preg_replace('/[^A-Za-z]/', '', (string)$this->S['mod']);
             $m = 's_' . preg_replace('/[^A-Za-z0-9_]/', '', (string)$this->S['step']);
-            if (!class_exists($cls) || !method_exists($cls, $m)) { $cls = 'NN\\Screens\\' . ($this->user ? 'Main' : 'Login'); $m = 's_start'; $this->S['d'] = []; }
+            if (!class_exists($cls) || !method_exists($cls, $m) || ($cls === 'NN\\Screens\\Sysop' && !$this->isSysop())) { $cls = 'NN\\Screens\\' . ($this->user ? 'Main' : 'Login'); $m = 's_start'; $this->S['d'] = []; }
             (new $cls($this))->$m($input);
             $input = null;
         } while ($this->chain && !$this->bye && ++$n < 60);
@@ -179,7 +214,7 @@ final class App
         } else {
             $this->db->q('UPDATE sessions SET state=?, last_active=?, user_id=?, doing=? WHERE id=?', [
                 json_encode($this->S, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), $this->now,
-                (int)($this->user['id'] ?? 0), substr((string)($this->S['doing'] ?? ''), 0, 40), $this->sid,
+                (int)($this->user['id'] ?? 0), mb_substr((string)($this->S['doing'] ?? ''), 0, 40), $this->sid,
             ]);
         }
         return ['out' => $this->out, 'prompt' => $this->prompt, 'download' => $this->download, 'bye' => $this->bye, 'token' => $this->newToken];

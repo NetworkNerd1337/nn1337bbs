@@ -5,6 +5,14 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: ci-only
+          MARIADB_DATABASE: nn_test
+        ports: ['3306:3306']
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       # This repository uses SHA-256 object names, which actions/checkout cannot clone,
       # so fetch the pushed branch or the pull-request merge ref with plain git.
@@ -17,12 +25,19 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: pdo_sqlite, zip, mbstring, openssl
+          extensions: pdo_sqlite, pdo_mysql, zip, mbstring, openssl
       - name: Syntax check
         run: find . -name '*.php' -not -path './storage/*' -print0 | xargs -0 -n1 php -l > /dev/null
       - name: Validate bundled doors
         run: for d in doors/*/; do php bin/door-lint.php "$d"; done
-      - name: Tests
+      - name: Tests (SQLite)
+        run: php tests/run.php
+      # Production runs on MySQL in strict mode, which rejects things SQLite accepts (over-long values, bad UTF-8).
+      - name: Tests (MariaDB)
+        env:
+          NN_TEST_DSN: 'mysql:host=127.0.0.1;port=3306;dbname=nn_test;charset=utf8mb4'
+          NN_TEST_USER: root
+          NN_TEST_PASS: ci-only
         run: php tests/run.php
       - name: Terminal client compiles
         run: python3 -m py_compile nn1337.py

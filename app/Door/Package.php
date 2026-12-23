@@ -70,6 +70,8 @@ final class Package
         if (!$old && $ownerId > 0 && (int)$db->val('SELECT COUNT(*) FROM doors WHERE owner_id=?', [$ownerId]) >= self::MAX_USER_DOORS) {
             return ['ok' => false, 'errors' => ['you already have ' . self::MAX_USER_DOORS . ' doors installed; delete one first'], 'warnings' => []];
         }
+        $json = json_encode($compiled, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($json === false || json_decode($json, true) === null) return ['ok' => false, 'errors' => ['the compiled door could not be stored (' . json_last_error_msg() . ')'], 'warnings' => $c->warnings];
         $dirName = $m['id'] . '-' . $ownerId . '-' . bin2hex(random_bytes(6));
         $dest = rtrim($storage, '/') . '/doors/' . $dirName;
         mkdir($dest, 0700, true);
@@ -77,7 +79,7 @@ final class Package
             if (!is_dir(dirname("$dest/$rel"))) mkdir(dirname("$dest/$rel"), 0700, true);
             copy("$src/$rel", "$dest/$rel");
         }
-        file_put_contents("$dest/compiled.json", json_encode($compiled, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+        file_put_contents("$dest/compiled.json", $json);
         $row = ['name' => mb_substr($m['name'], 0, 50), 'descr' => $m['description'], 'version' => mb_substr($m['version'], 0, 16), 'author' => mb_substr($m['author'], 0, 40), 'dir' => $dirName, 'installed_at' => time()];
         if ($old) {
             $db->update('doors', $row, 'id=?', [(int)$old['id']]);

@@ -19,8 +19,12 @@ final class Expr
     ];
     private const BIN = ['or' => 1, 'and' => 2, '==' => 4, '!=' => 4, '<' => 4, '<=' => 4, '>' => 4, '>=' => 4, '+' => 5, '-' => 5, '*' => 6, '/' => 6, '//' => 6, '%' => 6];
 
+    /** Deepest AST a single expression may have. Keeps the compiled door well inside json_encode's nesting limit. */
+    public const MAX_DEPTH = 200;
+
     private array $t = [];
     private int $i = 0;
+    private int $nest = 0;
 
     public static function parse(string $src): array
     {
@@ -28,7 +32,21 @@ final class Expr
         $p->t = self::lex($src);
         $ast = $p->expr(0);
         if ($p->i < count($p->t)) throw new DoorError("unexpected '" . $p->t[$p->i][1] . "' in expression");
+        if (self::depth($ast) > self::MAX_DEPTH) throw new DoorError('expression is too long or too deeply nested - split it over several @set lines');
         return $ast;
+    }
+
+    /** Height of an AST, measured without recursion (a long a+b+c+... chain is as deep as it is long). */
+    private static function depth(array $ast): int
+    {
+        $max = 0; $todo = [[$ast, 1]];
+        while ($todo) {
+            [$n, $d] = array_pop($todo); $max = max($max, $d);
+            if ($n[0] === 'b') { $todo[] = [$n[2], $d + 1]; $todo[] = [$n[3], $d + 1]; }
+            elseif ($n[0] === 'u') $todo[] = [$n[2], $d + 1];
+            elseif ($n[0] === 'c') foreach ($n[2] as $x) $todo[] = [$x, $d + 1];
+        }
+        return $max;
     }
 
     private static function lex(string $s): array
@@ -76,6 +94,11 @@ final class Expr
         return $l;
     }
     private function unary(): array
+    {
+        if (++$this->nest > 4 * self::MAX_DEPTH) throw new DoorError('expression is too deeply nested');
+        try { return $this->operand(); } finally { $this->nest--; }
+    }
+    private function operand(): array
     {
         if ($this->peek('not')) { $this->i++; return ['u', 'not', $this->expr(3)]; }
         if ($this->peek('-')) { $this->i++; return ['u', '-', $this->unary()]; }

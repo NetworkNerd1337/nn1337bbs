@@ -17,13 +17,17 @@ final class Runtime
     private const MAX_DELAY = 25000;       // ms of client-side delays per turn
     private const MAX_VARS = 400;
     private const MAX_DEPTH = 24;
+    private const MAX_SECONDS = 3.0;       // wall-clock time per turn
+    private const MAX_STATE = 131072;      // bytes of JSON per saved variable set (player, globals, temp)
+    private const MAX_NEWS_TURN = 5;       // @news lines per turn
+    private const KEEP_NEWS = 300;         // news lines kept per door
 
     private array $c;                      // compiled door
     private array $st;                     // run state (reference into session)
     private array $P; private bool $pDirty = false;
     private ?array $G = null; private bool $gDirty = false;
     private ?array $others = null; private array $oDirty = []; private array $names = [];
-    private int $delay = 0; private int $me; private string $dir;
+    private int $delay = 0; private int $me; private string $dir; private int $newsSent = 0;
 
     public function __construct(private App $a, private array $door)
     {
@@ -43,6 +47,7 @@ final class Runtime
     {
         $db = $this->a->db; $id = (int)$this->door['id'];
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        if ($json === false || strlen($json) > self::MAX_STATE) throw new DoorError('the door tried to save more data than it is allowed to keep');
         if ($db->val('SELECT 1 FROM door_state WHERE door_id=? AND user_id=?', [$id, $uid])) $db->update('door_state', ['data' => $json, 'updated_at' => $this->a->now], 'door_id=? AND user_id=?', [$id, $uid]);
         else $db->insert('door_state', ['door_id' => $id, 'user_id' => $uid, 'data' => $json, 'updated_at' => $this->a->now]);
     }
@@ -51,6 +56,10 @@ final class Runtime
         if ($this->pDirty) $this->save($this->me, $this->P);
         if ($this->gDirty) $this->save(0, $this->G);
         foreach (array_keys($this->oDirty) as $uid) $this->save($uid, $this->others[$uid]);
+        if ($this->newsSent) {                         // keep only the newest lines
+            $cut = $this->a->db->val('SELECT id FROM door_news WHERE door_id=? ORDER BY id DESC LIMIT 1 OFFSET ' . self::KEEP_NEWS, [(int)$this->door['id']]);
+            if ($cut !== null) $this->a->db->q('DELETE FROM door_news WHERE door_id=? AND id<=?', [(int)$this->door['id'], (int)$cut]);
+        }
     }
 
     /** One turn. Returns false when the door has ended. */
@@ -66,7 +75,13 @@ final class Runtime
             $a->ln(); $a->ln('|12 Door error in scene "' . Ansi::esc((string)($this->st['scene'] ?? '?')) . '": ' . Ansi::esc($e->getMessage()) . '|07');
             $alive = false;
         }
-        $this->flush();
+        try {
+            $this->flush();
+            if ($alive && strlen((string)json_encode($this->st['t'] ?? [], JSON_INVALID_UTF8_SUBSTITUTE)) > self::MAX_STATE) throw new DoorError('the door is holding too much temporary data');
+        } catch (DoorError $e) {
+            $a->ln(); $a->ln('|12 Door error: ' . Ansi::esc($e->getMessage()) . '|07');
+            $a->prompt = null; $alive = false;
+        }
         if (!$alive) unset($a->S['door']);
         return $alive;
     }
@@ -125,13 +140,14 @@ final class Runtime
 
     private function exec(): bool
     {
-        $a = $this->a; $st = &$this->st; $steps = 0;
+        $a = $this->a; $st = &$this->st; $steps = 0; $t0 = microtime(true);
         $var = fn(string $n) => $this->get($n);
         $call = fn(string $f, array $args) => $this->fn($f, $args);
         $a->S['doing'] = mb_substr('Door: ' . $this->door['name'], 0, 40);
         while (true) {
             if (++$steps > self::MAX_STEPS) throw new DoorError('ran too long without waiting for input (endless loop?)');
             if (strlen($a->out) > self::MAX_OUT) throw new DoorError('produced too much output in one turn');
+            if (($steps & 63) === 0 && microtime(true) - $t0 > self::MAX_SECONDS) throw new DoorError('took too long without waiting for input');
             $code = $this->c['scenes'][$st['scene']] ?? throw new DoorError('scene vanished');
             if ($st['pc'] >= count($code)) {                       // fell off the end of a scene
                 if (!$this->jump(['return'])) return false;
@@ -156,6 +172,7 @@ final class Runtime
                 case 'art': $a->raw(Ansi::art($this->file($this->c['art'][$i[1]]))); break;
                 case 'anim': $this->anim($i[1], $i[2], $i[3]); break;
                 case 'news':
+                    if (++$this->newsSent > self::MAX_NEWS_TURN) break;
                     $a->db->insert('door_news', ['door_id' => (int)$this->door['id'], 'day' => (int)gmdate('Ymd', $a->now), 'body' => mb_substr(Expr::str(Expr::ev($i[1], $var, $call)), 0, 250), 'created_at' => $a->now]);
                     break;
                 case 'shownews':

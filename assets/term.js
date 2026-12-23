@@ -61,7 +61,7 @@
   }
   function csi(params, fin) {
     var ps = params === '' ? [] : params.split(';').map(function (v) { return parseInt(v, 10) || 0; });
-    var n = ps[0] || 1, l;
+    var n = Math.min(ps[0] || 1, ROWS * 4), l;   // a cursor move never needs more than a few screens
     switch (fin) {
       case 'm': sgr(ps); break;
       case 'H': case 'f': cy = top() + Math.min(ROWS, Math.max(1, ps[0] || 1)) - 1; cx = Math.min(COLS, Math.max(1, ps[1] || 1)) - 1; line(cy); break;

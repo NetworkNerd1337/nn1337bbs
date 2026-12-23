@@ -7,6 +7,13 @@ use NN\Ansi;
 /** File areas. Uploads are stored outside the web root under a random name and wait for sysop approval. */
 final class Files extends Screen
 {
+    private const MAX_PENDING = 10;    // uploads one caller may have waiting for approval
+
+    private function pendingFull(): bool
+    {
+        $a = $this->a;
+        return !$a->isSysop() && (int)$a->db->val('SELECT COUNT(*) FROM files WHERE uploader_id=? AND approved=0', [(int)$a->user['id']]) >= self::MAX_PENDING;
+    }
     private function areas(): array { return $this->a->db->all('SELECT * FROM file_areas WHERE min_level<=? ORDER BY id', [$this->a->level()]); }
     private function area(): ?array
     {
@@ -48,6 +55,7 @@ final class Files extends Screen
                 $a->pager($lines, 'Files', 'start'); break;
             case 'D': $a->w('|15 File # to download|14: |07'); $a->ask('dl', 'line', ['max' => 8]); break;
             case 'U':
+                if ($this->pendingFull()) { $a->ln(' |12You already have ' . self::MAX_PENDING . ' uploads waiting for the sysop. Try again once they are reviewed.|07'); $a->pause('Files', 'start'); break; }
                 $a->ln(' |07Maximum size |15' . (int)$a->cfg['max_upload_kb'] . 'K|07. Uploads are checked by the sysop before they are listed.');
                 $a->w('|15 Choose a file to send |03(ENTER to cancel)|14: |07');
                 $a->ask('recv', 'upload', ['max_kb' => (int)$a->cfg['max_upload_kb']]); break;
@@ -77,22 +85,24 @@ final class Files extends Screen
         $a = $this->a; $up = $a->upload; $c = $this->area();
         if (!$up || !$c) { $a->ln(' |08Upload cancelled.|07'); $a->go('Files', 'start'); return; }
         $name = substr(preg_replace('/[^A-Za-z0-9._-]/', '_', basename((string)$up['name'])), -64);
-        if ($name === '' || $name[0] === '.' || (int)$up['size'] > (int)$a->cfg['max_upload_kb'] * 1024 || (int)$up['size'] < 1) {
+        if ($name === '' || $name[0] === '.' || (int)$up['size'] > (int)$a->cfg['max_upload_kb'] * 1024 || (int)$up['size'] < 1 || $this->pendingFull()) {
             @unlink($up['tmp']); $a->ln(' |12That file was rejected (bad name or too large).|07'); $a->pause('Files', 'start'); return;
         }
         $stored = bin2hex(random_bytes(16));
         if (!@rename($up['tmp'], $a->storage('files') . '/' . $stored)) { $a->ln(' |12Could not store the file.|07'); $a->pause('Files', 'start'); return; }
-        $d = &$this->d(); $d['up'] = ['name' => $name, 'stored' => $stored, 'size' => (int)$up['size'], 'area' => (int)$c['id']];
+        // Record it straight away: a caller who never answers the next prompt must not leave an untracked file behind.
+        $id = $a->db->insert('files', ['area_id' => (int)$c['id'], 'filename' => $name, 'stored' => $stored, 'size' => (int)$up['size'], 'descr' => '',
+            'uploader_id' => (int)$a->user['id'], 'uploader' => $a->user['handle'], 'created_at' => $a->now, 'approved' => $a->isSysop() ? 1 : 0]);
+        $a->db->q('UPDATE users SET uploads=uploads+1 WHERE id=?', [(int)$a->user['id']]);
+        $d = &$this->d(); $d['up'] = $id;
         $a->ln(' |10Received |15' . $this->e($name) . '|10.|07');
         $a->w('|11 One-line description|14: |07'); $a->ask('desc', 'line', ['max' => 100]);
     }
     public function s_desc(?string $in): void
     {
-        $a = $this->a; $u = $this->d()['up'] ?? null;
-        if ($u) {
-            $a->db->insert('files', ['area_id' => $u['area'], 'filename' => $u['name'], 'stored' => $u['stored'], 'size' => $u['size'], 'descr' => mb_substr(trim((string)$in), 0, 100),
-                'uploader_id' => (int)$a->user['id'], 'uploader' => $a->user['handle'], 'created_at' => $a->now, 'approved' => $a->isSysop() ? 1 : 0]);
-            $a->db->q('UPDATE users SET uploads=uploads+1 WHERE id=?', [(int)$a->user['id']]);
+        $a = $this->a; $id = (int)($this->d()['up'] ?? 0);
+        if ($id) {
+            $a->db->update('files', ['descr' => mb_substr(trim((string)$in), 0, 100)], 'id=? AND uploader_id=?', [$id, (int)$a->user['id']]);
             $a->ln(' |10Thanks for the upload!' . ($a->isSysop() ? '' : ' It will appear once the sysop approves it.') . '|07');
         }
         $a->pause('Files', 'start');
