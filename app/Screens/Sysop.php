@@ -1,0 +1,208 @@
+<?php
+declare(strict_types=1);
+namespace NN\Screens;
+
+use NN\Ansi;
+use NN\App;
+use NN\Door\Package;
+
+final class Sysop extends Screen
+{
+    public function __construct(App $a)
+    {
+        parent::__construct($a);
+        if (!$a->isSysop()) throw new \RuntimeException('sysop only');   // App::handle() never routes a non-sysop here; this is the backstop
+    }
+    private function askLine(string $label, string $step, int $max = 60): void { $this->a->w("|11 $label|14: |07"); $this->a->ask($step, 'line', ['max' => $max]); }
+    private function back(string $msg = ''): void { if ($msg !== '') $this->a->ln(" $msg|07"); $this->a->pause('Sysop', 'start'); }
+
+    public function s_start(?string $in): void
+    {
+        $a = $this->a; $a->S['d'] = [];
+        $this->menu('Sysop Menu', ['U' => 'User Editor', 'N' => 'Post News', 'K' => 'Kill a News Item', 'B' => 'Add / Edit / Delete Bulletin', 'C' => 'Add Message Conference',
+            'A' => 'Add File Area', 'F' => 'Approve Uploaded Files', 'D' => 'Door Manager', 'Q' => 'Quit to Main Menu'], 'Sysop Command');
+        $a->raw("\r\x1b[K");
+        $pending = (int)$a->db->val('SELECT COUNT(*) FROM files WHERE approved=0');
+        $a->ln('|03 Users: |15' . $a->db->val('SELECT COUNT(*) FROM users') . '  |03Messages: |15' . $a->db->val('SELECT COUNT(*) FROM messages') . '  |03Calls: |15' . $a->db->val('SELECT COUNT(*) FROM callers') . '  |03Uploads waiting: ' . ($pending ? '|14' : '|15') . $pending . '|07');
+        $this->cmdPrompt('Sysop Command', (int)$a->user['expert'] ? 'UNKBCAFDQ' : '');
+        $a->ask('cmd', 'key');
+    }
+
+    public function s_cmd(?string $in): void
+    {
+        $a = $this->a; $k = $this->key($in); $a->ln($this->e($k));
+        switch ($k) {
+            case 'U': $this->askLine('Handle to edit', 'user', 20); break;
+            case 'N': $this->askLine('News headline', 'ntitle', 60); break;
+            case 'K':
+                foreach ($a->db->all('SELECT id, title FROM news ORDER BY id DESC LIMIT 15') as $n) $a->ln('   |14' . Ansi::pad((string)$n['id'], 5) . '|07' . $this->e($n['title']));
+                $this->askLine('News # to delete', 'nkill', 6); break;
+            case 'B': $this->askLine('Bulletin number (1-99)', 'bnum', 2); break;
+            case 'C': $this->askLine('New conference name', 'cname', 40); break;
+            case 'A': $this->askLine('New file area name', 'aname', 40); break;
+            case 'F': $this->files(); break;
+            case 'D': $this->doors(); break;
+            case 'Q': $a->go('Main', 'start'); break;
+            default: $a->go('Sysop', 'start');
+        }
+    }
+
+    // ----------------------------------------------------------------- users
+    public function s_user(?string $in): void
+    {
+        $a = $this->a; $u = $a->db->one('SELECT * FROM users WHERE handle_lc=?', [mb_strtolower(trim((string)$in))]);
+        if (!$u) { $this->back('|12No such user.'); return; }
+        $d = &$this->d(); $d['uid'] = (int)$u['id'];
+        $a->ln();
+        $a->ln('|03 Handle: |15' . $this->e($u['handle']) . '  |03E-mail: |07' . $this->e($u['email']) . '  |03From: |07' . $this->e($u['location']));
+        $a->ln('|03 Level: |15' . $u['level'] . '  |03Calls: |07' . $u['calls'] . '  |03Posts: |07' . $u['posts'] . '  |03MFA: |07' . ((int)$u['totp_enabled'] ? 'on' : 'OFF') . '  |03Locked: |07' . ((int)$u['locked'] ? '|12YES' : 'no'));
+        $a->ln();
+        $a->w('|08[|14L|08]|03evel |08[|14K|08]|03 lock/unlock |08[|14R|08]|03eset password |08[|14M|08]|03 reset MFA |08[|14Q|08]|03uit|14: |07');
+        $a->ask('ucmd', 'key');
+    }
+    public function s_ucmd(?string $in): void
+    {
+        $a = $this->a; $k = $this->key($in); $a->ln($this->e($k)); $uid = (int)($this->d()['uid'] ?? 0);
+        $u = $a->db->one('SELECT * FROM users WHERE id=?', [$uid]);
+        if (!$u) { $a->go('Sysop', 'start'); return; }
+        switch ($k) {
+            case 'L': $this->askLine('New security level (10=user, 255=sysop)', 'ulevel', 3); return;
+            case 'K':
+                if ($uid === (int)$a->user['id']) { $this->back('|12You cannot lock yourself out.'); return; }
+                $a->db->update('users', ['locked' => (int)$u['locked'] ? 0 : 1], 'id=?', [$uid]);
+                $a->db->q('DELETE FROM sessions WHERE user_id=?', [$uid]);
+                $this->back('|10' . ((int)$u['locked'] ? 'Unlocked.' : 'Locked and disconnected.')); return;
+            case 'R':
+                $tmp = rtrim(strtr(base64_encode(random_bytes(12)), '+/', 'xy'), '=');
+                $a->db->update('users', ['pass_hash' => password_hash($tmp, PASSWORD_DEFAULT), 'must_change_pass' => 1], 'id=?', [$uid]);
+                if ($uid !== (int)$a->user['id']) $a->db->q('DELETE FROM sessions WHERE user_id=?', [$uid]);
+                $this->back('|10Temporary password (shown once, must be changed at next logon): |15' . $tmp); return;
+            case 'M':
+                if ($uid === (int)$a->user['id']) { $this->back('|12Use Your Settings to re-key your own authenticator.'); return; }
+                $a->db->update('users', ['totp_enabled' => 0, 'totp_secret' => ''], 'id=?', [$uid]);
+                $a->db->q('DELETE FROM backup_codes WHERE user_id=?', [$uid]);
+                $a->db->q('DELETE FROM sessions WHERE user_id=?', [$uid]);
+                $this->back('|10MFA cleared. The user must enrol a new authenticator at next logon.'); return;
+        }
+        $a->go('Sysop', 'start');
+    }
+    public function s_ulevel(?string $in): void
+    {
+        $a = $this->a; $uid = (int)($this->d()['uid'] ?? 0); $lv = max(0, min(255, (int)$in));
+        if (trim((string)$in) === '' || ($uid === (int)$a->user['id'] && $lv < App::SYSOP)) { $this->back('|12Not changed.'); return; }
+        $a->db->update('users', ['level' => $lv], 'id=?', [$uid]); $this->back('|10Level set to ' . $lv . '.');
+    }
+
+    // ------------------------------------------------------ news / bulletins
+    public function s_ntitle(?string $in): void
+    {
+        $t = trim((string)$in);
+        if ($t === '') { $this->a->go('Sysop', 'start'); return; }
+        $d = &$this->d(); $d['title'] = mb_substr($t, 0, 60);
+        $this->a->call('Editor', 'start', 'nsave', ['title' => 'News text (|NN colour codes allowed)']);
+    }
+    public function s_nsave(?string $in): void
+    {
+        $a = $this->a; $text = $a->S['edited'] ?? null; unset($a->S['edited']);
+        if ($text !== null) { $a->db->insert('news', ['title' => $this->d()['title'], 'body' => $text, 'author' => $a->user['handle'], 'created_at' => $a->now]); $this->back('|10News posted.'); return; }
+        $a->go('Sysop', 'start');
+    }
+    public function s_nkill(?string $in): void { $this->a->db->q('DELETE FROM news WHERE id=?', [(int)$in]); $this->a->go('Sysop', 'start'); }
+
+    public function s_bnum(?string $in): void
+    {
+        $n = (int)$in;
+        if ($n < 1 || $n > 99) { $this->a->go('Sysop', 'start'); return; }
+        $d = &$this->d(); $d['num'] = $n;
+        $this->askLine('Title (blank = delete this bulletin)', 'btitle', 56);
+    }
+    public function s_btitle(?string $in): void
+    {
+        $a = $this->a; $d = &$this->d(); $t = trim((string)$in);
+        if ($t === '') { $a->db->q('DELETE FROM bulletins WHERE num=?', [(int)$d['num']]); $this->back('|10Bulletin removed.'); return; }
+        $d['title'] = mb_substr($t, 0, 56);
+        $a->call('Editor', 'start', 'bsave', ['title' => 'Bulletin text']);
+    }
+    public function s_bsave(?string $in): void
+    {
+        $a = $this->a; $d = $this->d(); $text = $a->S['edited'] ?? null; unset($a->S['edited']);
+        if ($text !== null) {
+            $a->db->q('DELETE FROM bulletins WHERE num=?', [(int)$d['num']]);
+            $a->db->insert('bulletins', ['num' => (int)$d['num'], 'title' => $d['title'], 'body' => $text, 'updated_at' => $a->now]);
+            $this->back('|10Bulletin saved.'); return;
+        }
+        $a->go('Sysop', 'start');
+    }
+
+    // ------------------------------------------------- conferences and areas
+    public function s_cname(?string $in): void { $this->named($in, 'conferences'); }
+    public function s_aname(?string $in): void { $this->named($in, 'file_areas'); }
+    private function named(?string $in, string $table): void
+    {
+        $t = trim((string)$in);
+        if ($t === '') { $this->a->go('Sysop', 'start'); return; }
+        $d = &$this->d(); $d['name'] = mb_substr($t, 0, 40); $d['table'] = $table;
+        $this->askLine('Description', 'ndesc', 70);
+    }
+    public function s_ndesc(?string $in): void
+    {
+        $d = &$this->d(); $d['descr'] = mb_substr(trim((string)$in), 0, 70);
+        $this->askLine('Minimum security level (ENTER=10)', 'nlevel', 3);
+    }
+    public function s_nlevel(?string $in): void
+    {
+        $d = $this->d(); $table = ($d['table'] ?? '') === 'file_areas' ? 'file_areas' : 'conferences';
+        $this->a->db->insert($table, ['name' => $d['name'], 'descr' => $d['descr'], 'min_level' => trim((string)$in) === '' ? 10 : max(0, min(255, (int)$in))]);
+        $this->back('|10Created.');
+    }
+
+    // ----------------------------------------------------------------- files
+    private function files(): void
+    {
+        $a = $this->a; $rows = $a->db->all('SELECT * FROM files WHERE approved=0 ORDER BY id');
+        if (!$rows) { $this->back('|08No uploads are waiting.'); return; }
+        $a->ln();
+        foreach ($rows as $f) $a->ln('   |14' . Ansi::pad((string)$f['id'], 5) . '|11' . Ansi::pad($this->e($f['filename']), 26) . '|07' . Ansi::pad(Files::size((int)$f['size']), 7) . '|03' . Ansi::pad($this->e($f['uploader']), 16) . '|07' . $this->e(mb_substr($f['descr'], 0, 22)));
+        $a->ln(); $this->askLine('File # to approve, or -# to delete it', 'fact', 8);
+    }
+    public function s_fact(?string $in): void
+    {
+        $a = $this->a; $n = (int)$in; $f = $a->db->one('SELECT * FROM files WHERE id=? AND approved=0', [abs($n)]);
+        if (!$f) { $a->go('Sysop', 'start'); return; }
+        if ($n > 0) $a->db->update('files', ['approved' => 1], 'id=?', [(int)$f['id']]);
+        else { @unlink($a->storage('files') . '/' . basename($f['stored'])); $a->db->q('DELETE FROM files WHERE id=?', [(int)$f['id']]); }
+        $this->files();
+    }
+
+    // ----------------------------------------------------------------- doors
+    private function doors(): void
+    {
+        $a = $this->a; $a->ln();
+        $a->ln('|03   ' . Ansi::pad('ID', 5) . Ansi::pad('Name', 34) . Ansi::pad('Ver', 8) . Ansi::pad('Owner', 16) . Ansi::pad('Runs', 6) . 'On');
+        foreach ($a->db->all('SELECT d.*, u.handle FROM doors d LEFT JOIN users u ON u.id=d.owner_id ORDER BY d.owner_id, d.id') as $d) {
+            $a->ln('   |14' . Ansi::pad((string)$d['id'], 5) . '|15' . Ansi::pad($this->e($d['name']), 34) . '|07' . Ansi::pad($this->e($d['version']), 8) . '|03' . Ansi::pad((int)$d['owner_id'] ? $this->e($d['handle']) : 'GLOBAL', 16) . '|07' . Ansi::pad((string)$d['runs'], 6) . ((int)$d['enabled'] ? '|10yes' : '|12no'));
+        }
+        $a->ln();
+        $a->ln('|07 Commands: |15G|07 install/upgrade a GLOBAL door from a .zip   |15T <id>|07 toggle on/off   |15D <id>|07 delete');
+        $this->askLine('Door manager', 'dcmd', 10);
+    }
+    public function s_dcmd(?string $in): void
+    {
+        $a = $this->a; $c = strtoupper(trim((string)$in));
+        if ($c === 'G') { $a->w('|15 Choose the door .zip |03(ENTER to cancel)|14: |07'); $a->ask('dup', 'upload', ['max_kb' => 2048, 'accept' => '.zip']); return; }
+        if (preg_match('/^([TD])\s*(\d+)$/', $c, $m) && ($door = $a->db->one('SELECT * FROM doors WHERE id=?', [(int)$m[2]]))) {
+            if ($m[1] === 'T') $a->db->update('doors', ['enabled' => (int)$door['enabled'] ? 0 : 1], 'id=?', [(int)$door['id']]);
+            else Package::delete($a->db, $a->storage(), $door);
+            $this->doors(); return;
+        }
+        $a->go('Sysop', 'start');
+    }
+    public function s_dup(?string $in): void
+    {
+        $a = $this->a; $up = $a->upload;
+        if (!$up) { $a->go('Sysop', 'start'); return; }
+        $r = Package::installZip($a->db, $a->storage(), $up['tmp'], 0);
+        @unlink($up['tmp']);
+        $a->pager(Doors::report($r), 'Sysop', 'start');
+    }
+}

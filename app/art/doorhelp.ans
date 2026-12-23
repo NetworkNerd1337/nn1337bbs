@@ -1,0 +1,35 @@
+|14  How to write a door for this BBS|07
+|08  ──────────────────────────────────────────────────────────────────────────|07
+
+|07  A door is a |15.zip of Markdown files|07 - no compiled code. The BBS validates it
+|07  and runs it in a sandboxed interpreter (DoorScript). Only you can see the doors
+|07  you upload; the sysop installs the global ones.
+
+|11    door.md          |07header block (name, id, version, author, description)
+|11    scenes/*.md      |07your program: "# scene" headings, text, and @directives
+|11    data/*.md        |07optional lookup tables written as Markdown tables
+|11    art/*.ans|txt    |07optional screens      |11art/*.anim  |07optional animations
+
+|07  A whole scene can be this small:
+
+|10      # start
+|10      ||14Hello, {u.name}! You have visited {visits} time(s).
+|10      @set visits += 1
+|10      [P]lay again or [Q]uit? \
+|10      @menu
+|10      P -> start
+|10      Q -> exit
+|10      @end
+
+|07  Text lines print. |15{braces}|07 insert values. |15||NN|07 pipe codes set colours.
+|07  Lines starting with |15@|07 do things: @set @if @while @menu @input @key @pause
+|07  @goto @call @art @anim @news ... Plain variables are saved per player for
+|07  ever, |15t.|07 ones are temporary and |15g.|07 ones are shared by everybody.
+
+|14  The full reference is the door.md inside the example door.|07 Press |15E|07 on the
+|07  door menu to download it, change it, zip it back up and press |15U|07 to upload.
+
+|03  The validator refuses: files that are not .md/.ans/.txt/.anim, anything over
+|03  128 KB (2 MB per door), paths that try to escape the package, escape
+|03  sequences other than ANSI colour/cursor codes, unknown directives or
+|03  functions, jumps to scenes that do not exist, and doors that loop for ever.

@@ -1,0 +1,7 @@
+/config.php
+/storage/*
+!/storage/.gitkeep
+/build/
+*.sqlite
+__pycache__/
+*.pyc

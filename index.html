@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="NN1337 BBS - a web-reachable bulletin board system in the spirit of TriBBS. ANSI art, message bases, file areas and door games.">
+<meta name="theme-color" content="#000000">
+<title>NN1337 BBS</title>
+<link rel="preload" href="assets/vga.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/term.css">
+</head>
+<body>
+<main id="wrap">
+  <div id="screen" role="log" aria-live="off" aria-label="BBS terminal"></div>
+  <div id="bar">
+    <span id="status">DIALING...</span>
+    <span id="hint">80x25 ANSI &middot; click the screen and type &middot; <a href="nn1337.py" download>terminal client</a></span>
+  </div>
+  <label id="upbox" hidden>Pick a file to send <input id="file" type="file"></label>
+  <input id="kbd" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Keyboard input">
+</main>
+<noscript><p>This BBS needs JavaScript for its terminal, or use the Python terminal client (nn1337.py).</p></noscript>
+<script src="assets/term.js"></script>
+</body>
+</html>
