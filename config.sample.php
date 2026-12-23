@@ -1,5 +1,5 @@
 <?php
-// Server: save as ../nn1337bbs.config.php (one level ABOVE public_html, outside the Git checkout).
+// Server: save as nn1337bbs.config.php in a directory ABOVE public_html (e.g. the account home), outside Git.
 // Local dev: save as ./config.php (git-ignored).
 return [
     'name'      => 'NN1337 BBS',
@@ -11,7 +11,7 @@ return [
     // 'db'     => ['dsn' => 'sqlite:' . __DIR__ . '/storage/dev.sqlite'],
     // 32 random bytes, base64. Encrypts TOTP secrets at rest. Generate: php -r 'echo base64_encode(random_bytes(32));'
     'app_key'   => 'CHANGE_ME',
-    'storage'   => __DIR__ . '/storage',   // server: __DIR__ . '/nn1337bbs-storage' (also above public_html)
+    'storage'   => __DIR__ . '/storage',   // server: __DIR__ . '/nn1337bbs-storage' (next to the config, above public_html)
     'secure_cookie' => true,       // false only for http://localhost development
     'call_minutes'  => 90,         // time limit per call for non-sysops
     'max_upload_kb' => 2048,       // file-area uploads

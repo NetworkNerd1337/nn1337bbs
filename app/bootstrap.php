@@ -12,9 +12,14 @@ spl_autoload_register(static function (string $c): void {
 function nn_boot(?array $cfg = null): array
 {
     if ($cfg === null) {
-        // Production: one level ABOVE the web root (the repo root is the web root). Dev: ./config.php
+        // Production: nn1337bbs.config.php in any directory ABOVE the web root (the repo root is the web root),
+        // e.g. the hosting account's home. Dev: ./config.php
         $root = dirname(__DIR__);
-        $path = getenv('NN_CONFIG') ?: (is_file(dirname($root) . '/nn1337bbs.config.php') ? dirname($root) . '/nn1337bbs.config.php' : $root . '/config.php');
+        $path = getenv('NN_CONFIG') ?: null;
+        for ($d = dirname($root), $i = 0; !$path && $i < 4 && $d !== '/' && $d !== '.'; $d = dirname($d), $i++) {
+            if (@is_file("$d/nn1337bbs.config.php")) $path = "$d/nn1337bbs.config.php";
+        }
+        $path ??= $root . '/config.php';
         if (!is_file($path)) throw new RuntimeException('Missing config (copy config.sample.php)');
         $cfg = require $path;
     }

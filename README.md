@@ -68,7 +68,7 @@ Hostinger Git auto-deploy publishes the repository into `public_html` on every p
 branch. There is nothing to run on the server afterwards: the first request after a deploy notices the new
 code, migrates the schema and reinstalls the bundled doors.
 
-Two things live **outside** the repository, one directory above `public_html`:
+Two things live **outside** the repository, in the hosting account's home directory (above every web root):
 
 * `nn1337bbs.config.php` - database credentials and the key that encrypts TOTP secrets (see `config.sample.php`)
 * `nn1337bbs-storage/` - uploads, installed doors, error log

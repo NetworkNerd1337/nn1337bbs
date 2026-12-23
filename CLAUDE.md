@@ -92,8 +92,8 @@ Hostinger Git auto-deploy copies the repo into `public_html` on push. `Setup::en
 request and compares `Setup::version()` (the `VERSION` file plus mtimes of `doors/`, `Schema.php`,
 `Compiler.php`) with `storage/.installed`; on a mismatch it migrates, seeds, and reinstalls bundled doors.
 So schema or door changes need no server-side step - but they must be safe to run against live data.
-Config (`../nn1337bbs.config.php`) and storage (`../nn1337bbs-storage/`) sit above the web root and are
-never in Git; `.htaccess` additionally denies `app/`, `bin/`, `doors/`, `tests/` and every `.php` except
+Config (`~/nn1337bbs.config.php`, found by walking up from the web root) and storage
+(`~/nn1337bbs-storage/`) live in the hosting account's home, never in Git; `.htaccess` additionally denies `app/`, `bin/`, `doors/`, `tests/` and every `.php` except
 `api.php`. When adding a new web-reachable file type or path, check those rewrite rules.
 
 Security level 255 is sysop (`App::SYSOP`); new callers get 10; conferences, file areas and the sysop
