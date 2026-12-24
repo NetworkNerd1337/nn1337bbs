@@ -45,7 +45,12 @@ process, anything needed later must be put in `$S`, never in object properties.
 `App::handle()` also owns three cross-cutting rules, so screens need not repeat them: a logged-on caller's
 turns are serialised with a per-user file lock (overlapping requests would otherwise overwrite each other's
 state), a caller with `must_change_pass` set is routed to `Login::s_forced` whatever their saved position,
-and sessions that have not logged on are capped per address (`MAX_ANON_PER_IP`).
+and sessions that have not logged on are capped per address (`MAX_ANON_PER_IP`). It also keeps the caller's
+clock: `call_minutes` is a daily allowance (UTC day, `users.time_day`/`time_used`), not a per-call one, and the
+sysop is exempt. "Address" everywhere means `App::netKey()`: an IPv4 address or an IPv6 /64. On the live host
+`REMOTE_ADDR` is the caller's own address (checked against the sessions table), so no forwarded header is read.
+`App::allow()` is the per-caller limit for things that write (messages, one-liners); it reuses `login_attempts`
+(`w:` keys), whose rows are purged after an hour.
 
 Input conventions the clients rely on: for `line`/`pass` the *client* echoes and adds the newline; for
 `key` the *server* echoes the key. `hello: true` (page load) resets a session to a safe screen.

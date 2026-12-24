@@ -139,3 +139,30 @@ ok($took < 8, 'within a few seconds (took ' . round($took, 1) . 's)');
 $upload($a, $mk(['door.md' => $man('uni', str_repeat('ドア', 20)), 'scenes/a.md' => $scene('hi')]));
 has($run($a, mb_substr(str_repeat('ドア', 20), 0, 10)), 'hi', 'a door with a long multi-byte name runs');
 has($a->send(''), 'Returning to', 'and its turn is saved without error');
+
+// --- address-based limits work on the network an IPv6 caller controls, not on one address
+ok(NN\App::netKey('203.0.113.9') === '203.0.113.9', 'IPv4 addresses are used as they are');
+ok(NN\App::netKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd') === '2001:db8:1:2::/64', 'IPv6 addresses are reduced to their /64');
+ok(NN\App::netKey('2001:db8:1:2::1') === NN\App::netKey('2001:db8:1:2:ffff:ffff:ffff:ffff'), 'two addresses in one /64 share a key');
+ok(NN\App::netKey('2001:db8:1:3::1') !== NN\App::netKey('2001:db8:1:2::1'), 'a different /64 does not');
+ok(NN\App::netKey('::ffff:203.0.113.9') === '203.0.113.9', 'IPv4-mapped addresses count as IPv4');
+ok(NN\App::netKey('not an address:') === 'not an address:', 'anything unparseable is kept as it is');
+$db->q('DELETE FROM sessions WHERE user_id=0');
+for ($i = 1; $i <= NN\App::MAX_ANON_PER_IP; $i++) (new Caller($cfg, $db, "2001:db8:9:9::$i"))->send();
+has((new Caller($cfg, $db, '2001:db8:9:9:1234::1'))->send(), 'All nodes are busy for your address', 'anonymous sessions are capped per IPv6 /64');
+ok(!str_contains((new Caller($cfg, $db, '2001:db8:9:a::1'))->send(), 'All nodes are busy'), 'a neighbouring /64 is unaffected');
+$db->q('DELETE FROM sessions WHERE user_id=0');
+
+// --- setup runs once even when several first requests arrive together
+$sdir = sys_get_temp_dir() . '/nn-setup-' . bin2hex(random_bytes(4)); mkdir($sdir, 0700);
+$sdb = "$sdir/t.sqlite";
+$worker = "$sdir/w.php";
+file_put_contents($worker, '<?php require ' . var_export(dirname(__DIR__) . '/app/bootstrap.php', true) . '; $cfg = ["db" => ["dsn" => "sqlite:" . $argv[1]], "storage" => $argv[2], "sysop" => "Sysop", "name" => "T", "url" => ""]; '
+    . '$db = new NN\Db($cfg["db"]); $db->pdo->exec("PRAGMA busy_timeout=20000"); try { NN\Setup::ensure($cfg, $db); echo "ok"; } catch (Throwable $e) { echo "ERR " . $e->getMessage(); }');
+$procs = [];
+for ($i = 0; $i < 6; $i++) $procs[] = proc_open([PHP_BINARY, $worker, $sdb, "$sdir/st"], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes[$i]);
+$outs = []; foreach ($procs as $i => $p) { $outs[] = stream_get_contents($pipes[$i][1]); proc_close($p); }
+ok($outs === array_fill(0, 6, 'ok'), 'six simultaneous first requests all succeed: ' . implode(',', array_unique($outs)));
+$chk = new NN\Db(['dsn' => "sqlite:$sdb"]);
+ok((int)$chk->val('SELECT COUNT(*) FROM users') === 1 && (int)$chk->val('SELECT COUNT(*) FROM doors') === 2 && (int)$chk->val('SELECT COUNT(*) FROM conferences') === 6, 'and setup ran exactly once');
+NN\Door\Package::rm($sdir);

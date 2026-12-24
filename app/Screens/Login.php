@@ -281,13 +281,17 @@ final class Login extends Screen
         $a = $this->a;
         $a->user = $u; $a->rotate();
         $a->dropOtherSessions((int)$u['id']);          // one node per caller, as on a real board
-        $a->S['login_at'] = $a->now; $a->S['prev_on'] = (int)$u['last_on']; $a->S['stack'] = [];
+        $a->startClock(); $a->S['prev_on'] = (int)$u['last_on']; $a->S['stack'] = [];
         $a->db->q('UPDATE users SET calls=calls+1, last_on=? WHERE id=?', [$a->now, (int)$u['id']]);
         $a->db->insert('callers', ['user_id' => (int)$u['id'], 'handle' => $u['handle'], 'location' => $u['location'], 'node' => $a->node, 'at' => $a->now]);
         $keys = $this->keys($u['handle']);
         $a->db->q('DELETE FROM login_attempts WHERE akey=? OR akey=?', [$keys['p'], $keys['m']]);
         if ((int)$u['must_change_pass']) { $a->go('Login', 'forced'); return; }
         $a->S['d'] = [];
+        if ($a->minutesLeft() <= 0) {
+            $a->ln(); $a->ln(' |12You have used all ' . (int)$a->cfg['call_minutes'] . ' minutes of your time for today. The clock resets at midnight UTC.|07');
+            $a->go('Login', 'bye'); return;
+        }
         $a->go('Login', 'logon');
     }
 

@@ -6,6 +6,8 @@ use NN\Ansi;
 
 final class OneLiners extends Screen
 {
+    public const MAX_PER_HOUR = 5;
+
     public function s_start(?string $in): void
     {
         $a = $this->a; $a->S['doing'] = 'One-liners';
@@ -27,6 +29,7 @@ final class OneLiners extends Screen
     public function s_add(?string $in): void
     {
         $a = $this->a; $t = trim((string)$in);
+        if ($t !== '' && !$a->allow('ol', self::MAX_PER_HOUR, 3600)) { $a->ln(' |12Only ' . self::MAX_PER_HOUR . ' one-liners an hour. Try again a little later.|07'); $a->pause('Main', 'start'); return; }
         if ($t !== '') $a->db->insert('oneliners', ['user_id' => (int)$a->user['id'], 'handle' => $a->user['handle'], 'body' => mb_substr($t, 0, 56), 'created_at' => $a->now]);
         $a->go('OneLiners', 'start');
     }

@@ -10,7 +10,7 @@ final class Schema
             location VARCHAR(40) NOT NULL DEFAULT '', pass_hash VARCHAR(255) NOT NULL, level INT NOT NULL DEFAULT 10,
             totp_secret VARCHAR(255) NOT NULL DEFAULT '', totp_enabled INT NOT NULL DEFAULT 0, totp_last_step INT NOT NULL DEFAULT 0,
             must_change_pass INT NOT NULL DEFAULT 0, locked INT NOT NULL DEFAULT 0, expert INT NOT NULL DEFAULT 0,
-            created_at INT NOT NULL, last_on INT NOT NULL DEFAULT 0, calls INT NOT NULL DEFAULT 0, posts INT NOT NULL DEFAULT 0,
+            created_at INT NOT NULL, last_on INT NOT NULL DEFAULT 0, calls INT NOT NULL DEFAULT 0, posts INT NOT NULL DEFAULT 0, time_day INT NOT NULL DEFAULT 0, time_used INT NOT NULL DEFAULT 0,
             uploads INT NOT NULL DEFAULT 0, downloads INT NOT NULL DEFAULT 0",
         'backup_codes' => "id {PK}, user_id INT NOT NULL, code_hash VARCHAR(255) NOT NULL, used_at INT NOT NULL DEFAULT 0",
         'sessions' => "id CHAR(64) NOT NULL PRIMARY KEY, user_id INT NOT NULL DEFAULT 0, node INT NOT NULL DEFAULT 1, state {TEXT} NOT NULL,
@@ -50,7 +50,7 @@ final class Schema
             $db->pdo->exec("CREATE TABLE IF NOT EXISTS $name ($cols)" . ($my ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : ''));
         }
         // Columns added after the first release: CREATE TABLE IF NOT EXISTS leaves an existing table alone.
-        foreach (['doors' => ['shared' => 'INT NOT NULL DEFAULT 0']] as $table => $cols) {
+        foreach (['doors' => ['shared' => 'INT NOT NULL DEFAULT 0'], 'users' => ['time_day' => 'INT NOT NULL DEFAULT 0', 'time_used' => 'INT NOT NULL DEFAULT 0']] as $table => $cols) {
             foreach ($cols as $col => $type) {
                 try { $db->pdo->query("SELECT $col FROM $table LIMIT 1"); }
                 catch (\PDOException) { $db->pdo->exec("ALTER TABLE $table ADD COLUMN $col $type"); }

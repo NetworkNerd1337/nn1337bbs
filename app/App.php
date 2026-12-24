@@ -96,10 +96,50 @@ final class App
     // ------------------------------------------------------------------ misc
     public function isSysop(): bool { return $this->user !== null && (int)$this->user['level'] >= self::SYSOP; }
     public function level(): int { return (int)($this->user['level'] ?? 0); }
+    /**
+     * The time limit is a daily allowance (UTC days), not a per-call one: logging off and on again does not
+     * refill it. users.time_used holds the seconds used on users.time_day; $S['used0'] is what had been used
+     * when this call began.
+     */
+    public function secondsUsed(): int
+    {
+        return (int)($this->S['used0'] ?? 0) + max(0, $this->now - (int)($this->S['login_at'] ?? $this->now));
+    }
     public function minutesLeft(): int
     {
         if ($this->isSysop()) return 999;
-        return max(0, (int)$this->cfg['call_minutes'] - intdiv($this->now - (int)($this->S['login_at'] ?? $this->now), 60));
+        return max(0, intdiv((int)$this->cfg['call_minutes'] * 60 - $this->secondsUsed() + 59, 60));
+    }
+    /** Start (or, at midnight UTC, restart) the caller's clock for this call. */
+    public function startClock(): void
+    {
+        $day = intdiv($this->now, 86400);
+        $this->S['used0'] = $this->user && (int)($this->user['time_day'] ?? 0) === $day ? (int)$this->user['time_used'] : 0;
+        $this->S['login_at'] = $this->now; $this->S['time_day'] = $day;
+    }
+    /**
+     * A caller-wide allowance for things that write (posting, one-liners): at most $max per $window seconds
+     * (up to an hour: older rows are purged). Counts the action when it is allowed. The sysop is exempt.
+     */
+    public function allow(string $kind, int $max, int $window, bool $count = true): bool
+    {
+        if (!$this->user || $this->isSysop()) return true;
+        $key = 'w:' . $kind . ':' . (int)$this->user['id'];
+        if ((int)$this->db->val('SELECT COUNT(*) FROM login_attempts WHERE akey=? AND at>=?', [$key, $this->now - $window]) >= $max) return false;
+        if ($count) $this->db->insert('login_attempts', ['akey' => $key, 'at' => $this->now]);
+        return true;
+    }
+    /**
+     * The key address-based limits use. An IPv6 caller usually controls a whole /64, so the limits apply to
+     * that network and not to one of its 2^64 addresses.
+     */
+    public static function netKey(string $ip): string
+    {
+        if (!str_contains($ip, ':')) return substr($ip, 0, 45);
+        $bin = @inet_pton($ip);
+        if ($bin === false || strlen($bin) !== 16) return substr($ip, 0, 45);
+        if (str_starts_with($bin, "\0\0\0\0\0\0\0\0\0\0\xff\xff")) return (string)inet_ntop(substr($bin, 12));   // IPv4-mapped
+        return inet_ntop(substr($bin, 0, 8) . str_repeat("\0", 8)) . '/64';
     }
     public function date(int $ts, string $fmt = 'm-d-y H:i'): string { return gmdate($fmt, $ts); }
     public function storage(string $sub = ''): string
@@ -140,7 +180,7 @@ final class App
     /** @param array $req token?, input?, hello?, upload?[name,tmp,size], ip? */
     public function handle(array $req): array
     {
-        $this->ip = (string)($req['ip'] ?? '');
+        $this->ip = self::netKey((string)($req['ip'] ?? ''));
         $this->upload = $req['upload'] ?? null;
         if (random_int(1, 25) === 1) {
             $this->db->q('DELETE FROM sessions WHERE last_active < ?', [$this->now - self::IDLE]);
@@ -186,9 +226,14 @@ final class App
         if (!empty($req['hello']) && !$fresh) {            // page reload: redraw from a safe place
             $input = null; $this->S['stack'] = []; unset($this->S['door'], $this->S['pg']);
             $this->S['mod'] = $this->user ? 'Main' : 'Login'; $this->S['step'] = 'start'; $this->S['d'] = [];
-        } elseif ($this->user && $this->minutesLeft() <= 0 && ($this->S['mod'] ?? '') !== 'Login') {
-            $this->ln(); $this->ln('|12Your time for this call has expired.|07');
-            $this->S['mod'] = 'Login'; $this->S['step'] = 'bye'; $this->S['stack'] = []; $input = null;
+        }
+        if ($this->user && isset($this->S['login_at'])) {
+            if ((int)($this->S['time_day'] ?? 0) !== intdiv($this->now, 86400)) { $this->user['time_day'] = 0; $this->startClock(); }   // a new day began mid-call
+            $this->db->q('UPDATE users SET time_day=?, time_used=? WHERE id=?', [(int)$this->S['time_day'], $this->secondsUsed(), (int)$this->user['id']]);
+            if (empty($req['hello']) && $this->minutesLeft() <= 0 && ($this->S['mod'] ?? '') !== 'Login') {
+                $this->ln(); $this->ln('|12Your time for today has expired. The clock resets at midnight UTC.|07');
+                $this->S['mod'] = 'Login'; $this->S['step'] = 'bye'; $this->S['stack'] = []; $input = null;
+            }
         }
         // A caller who still owes a password change may be nowhere but in that dialogue (or logging off),
         // whatever the saved position says and however the request was phrased (a page reload sends hello).
