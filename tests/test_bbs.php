@@ -76,4 +76,43 @@ $a->seq('B', 'correct horse battery', $a->totp('Acid Burn')); has($a->log, 'New 
 // time limit
 $st = json_decode($db->one('SELECT state FROM sessions WHERE user_id=?', [(int)$db->val("SELECT id FROM users WHERE handle_lc='acid burn'")])['state'], true);
 $st['login_at'] = time() - 91 * 60; $db->q('UPDATE sessions SET state=? WHERE user_id=?', [json_encode($st), (int)$db->val("SELECT id FROM users WHERE handle_lc='acid burn'")]);
-has($a->send(''), 'time for this call has expired', 'per-call time limit is enforced');
+has($a->send(''), 'time for today has expired', 'the time limit is enforced');
+$uidA = (int)$db->val("SELECT id FROM users WHERE handle_lc='acid burn'");
+ok((int)$db->val('SELECT time_used FROM users WHERE id=?', [$uidA]) >= 90 * 60, 'time used is recorded against the caller');
+// ...and it is a daily allowance: logging on again does not refill it
+$db->q("UPDATE users SET totp_last_step=0 WHERE id=?", [$uidA]);
+$a->send(''); $out = $a->seq('Acid Burn', 'correct horse battery', $a->totp('Acid Burn'));
+has($out, 'used all 90 minutes of your time for today', 'logging on again the same day does not refill the clock');
+ok($a->token === null, 'and the caller is logged off');
+// half used: the next call starts with what is left
+$db->q('UPDATE users SET time_used=?, totp_last_step=0 WHERE id=?', [45 * 60, $uidA]);
+$a->send(''); $a->seq('Acid Burn', 'correct horse battery', $a->totp('Acid Burn'));
+has($a->send(null, ['hello' => true]), 'Time Left: 45', 'a later call the same day starts with the minutes that remain');
+// a new UTC day gives a full allowance, even in the middle of a call
+$db->q('UPDATE users SET time_day=time_day-1, time_used=? WHERE id=?', [89 * 60, $uidA]);
+$st = json_decode($db->one('SELECT state FROM sessions WHERE user_id=?', [$uidA])['state'], true);
+$st['time_day']--; $st['used0'] = 89 * 60; $db->q('UPDATE sessions SET state=? WHERE user_id=?', [json_encode($st), $uidA]);
+has($a->send(null, ['hello' => true]), 'Time Left: 90', 'the clock resets when a new day begins');
+// the sysop has no limit
+
+// --- posting limits
+$db->q("DELETE FROM login_attempts WHERE akey LIKE 'w:%'");
+for ($i = 0; $i < NN\Screens\OneLiners::MAX_PER_HOUR; $i++) $db->insert('login_attempts', ['akey' => "w:ol:$uidA", 'at' => time()]);
+$a->send(null, ['hello' => true]); $n0 = (int)$db->val('SELECT COUNT(*) FROM oneliners');
+has($a->seq('O', 'Y', 'one too many'), 'one-liners an hour', 'one-liners are rate limited'); $a->send('');
+ok((int)$db->val('SELECT COUNT(*) FROM oneliners') === $n0, 'and the extra one is not stored');
+$db->q('UPDATE login_attempts SET at=at-3700 WHERE akey=?', ["w:ol:$uidA"]);
+$a->send(null, ['hello' => true]); $a->seq('O', 'Y', 'an hour later'); ok((int)$db->val('SELECT COUNT(*) FROM oneliners') === $n0 + 1, 'the limit lifts after an hour'); $a->send('N');
+$m0 = (int)$db->val('SELECT COUNT(*) FROM messages');
+$a->send(null, ['hello' => true]); $a->seq('M', 'A', '2', 'E', '', 'Counted', 'body', '/S');
+ok((int)$db->val('SELECT COUNT(*) FROM messages') === $m0 + 1 && (int)$db->val('SELECT COUNT(*) FROM login_attempts WHERE akey=?', ["w:msg:$uidA"]) === 1, 'a saved message counts towards the hourly limit');
+for ($i = 1; $i < NN\Screens\Messages::MAX_POSTS_PER_HOUR; $i++) $db->insert('login_attempts', ['akey' => "w:msg:$uidA", 'at' => time()]);
+$a->send(null, ['hello' => true]); has($a->seq('M', 'A', '2', 'E'), 'messages in the last hour', 'posting is rate limited before the editor opens'); $a->send('');
+ok((int)$db->val('SELECT COUNT(*) FROM messages') === $m0 + 1, 'and nothing more is stored');
+// a caller already in the editor when the limit is reached does not get the message saved either
+$db->q('DELETE FROM login_attempts WHERE akey=?', ["w:msg:$uidA"]);
+$a->send(null, ['hello' => true]); $a->seq('M', 'A', '2', 'E', '', 'Raced', 'body');
+for ($i = 0; $i < NN\Screens\Messages::MAX_POSTS_PER_HOUR; $i++) $db->insert('login_attempts', ['akey' => "w:msg:$uidA", 'at' => time()]);
+has($a->send('/S'), 'was not saved', 'the limit is checked again when the message is saved');
+ok((int)$db->val('SELECT COUNT(*) FROM messages') === $m0 + 1, 'so it cannot be bypassed from inside the editor');
+$db->q("DELETE FROM login_attempts WHERE akey LIKE 'w:%'");

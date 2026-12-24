@@ -13,6 +13,6 @@ return [
     'app_key'   => 'CHANGE_ME',
     'storage'   => __DIR__ . '/storage',   // server: __DIR__ . '/nn1337bbs-storage' (next to the config, above public_html)
     'secure_cookie' => true,       // false only for http://localhost development
-    'call_minutes'  => 90,         // time limit per call for non-sysops
+    'call_minutes'  => 90,         // minutes a caller may spend on the board per UTC day (sysop exempt)
     'max_upload_kb' => 2048,       // file-area uploads
 ];

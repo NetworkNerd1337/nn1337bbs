@@ -7,6 +7,9 @@ use NN\Ansi;
 /** Message conferences (public) plus the private-mail conference (is_mail=1). */
 final class Messages extends Screen
 {
+    public const MAX_POSTS_PER_HOUR = 30;
+    private const SLOW_DOWN = 'You have posted ' . self::MAX_POSTS_PER_HOUR . ' messages in the last hour. Try again a little later.';
+
     private function confs(): array
     {
         return $this->a->db->all('SELECT * FROM conferences WHERE min_level<=? ORDER BY is_mail DESC, id', [$this->a->level()]);
@@ -169,6 +172,7 @@ final class Messages extends Screen
     private function compose(array $c, int $replyTo, ?array $orig = null): void
     {
         $a = $this->a; $d = &$this->d();
+        if (!$a->allow('msg', self::MAX_POSTS_PER_HOUR, 3600, false)) { $a->ln(); $a->ln(' |12' . self::SLOW_DOWN . '|07'); $a->pause('Messages', 'start'); return; }
         $d['w'] = ['conf' => (int)$c['id'], 'to_id' => 0, 'to' => 'All', 'reply' => $replyTo, 'back' => 'Messages'];
         $a->ln();
         if ($orig) {
@@ -207,6 +211,7 @@ final class Messages extends Screen
     public function s_saved(?string $in): void
     {
         $a = $this->a; $d = &$this->d(); $w = $d['w'] ?? null; $text = $a->S['edited'] ?? null; unset($a->S['edited']);
+        if ($w && $text !== null && !$a->allow('msg', self::MAX_POSTS_PER_HOUR, 3600)) { $a->ln(' |12' . self::SLOW_DOWN . ' Your message was not saved.|07'); $w = null; }
         if ($w && $text !== null) {
             $a->db->insert('messages', ['conf_id' => $w['conf'], 'from_id' => (int)$a->user['id'], 'from_name' => $a->user['handle'], 'to_id' => $w['to_id'],
                 'to_name' => $w['to'], 'subject' => $w['subj'], 'body' => $text, 'reply_to' => $w['reply'], 'created_at' => $a->now]);

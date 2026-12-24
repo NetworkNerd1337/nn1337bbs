@@ -25,8 +25,19 @@ final class Setup
         $stamp = rtrim($cfg['storage'], '/') . '/.installed';
         $v = self::version();
         if (@file_get_contents($stamp) === $v) return;
-        self::run($cfg, $db);
-        @file_put_contents($stamp, $v);
+        // Requests that arrive together after a deploy must not all run setup: the first one does, the rest wait
+        // for it and then find the stamp written.
+        if (!is_dir(dirname($stamp))) @mkdir(dirname($stamp), 0700, true);
+        $lock = @fopen($stamp . '.lock', 'c');
+        if ($lock) flock($lock, LOCK_EX);
+        try {
+            clearstatcache();
+            if (@file_get_contents($stamp) === $v) return;
+            self::run($cfg, $db);
+            @file_put_contents($stamp, $v, LOCK_EX);
+        } finally {
+            if ($lock) { flock($lock, LOCK_UN); fclose($lock); }
+        }
     }
 
     /** @return string[] log lines */
