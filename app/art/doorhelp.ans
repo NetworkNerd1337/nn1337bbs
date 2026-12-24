@@ -2,8 +2,7 @@
 |08  ──────────────────────────────────────────────────────────────────────────|07
 
 |07  A door is a |15.zip of Markdown files|07 - no compiled code. The BBS validates it
-|07  and runs it in a sandboxed interpreter (DoorScript). Only you can see the doors
-|07  you upload; the sysop installs the global ones.
+|07  and runs it in a sandboxed interpreter (DoorScript).
 
 |11    door.md          |07header block (name, id, version, author, description)
 |11    scenes/*.md      |07your program: "# scene" headings, text, and @directives
@@ -26,8 +25,27 @@
 |07  @goto @call @art @anim @news ... Plain variables are saved per player for
 |07  ever, |15t.|07 ones are temporary and |15g.|07 ones are shared by everybody.
 
-|14  The full reference is the door.md inside the example door.|07 Press |15E|07 on the
-|07  door menu to download it, change it, zip it back up and press |15U|07 to upload.
+|14  Getting your door onto the board|07
+|08  ──────────────────────────────────────────────────────────────────────────|07
+
+|07   1. Press |15R|07 on the door menu to read the full DoorScript reference here,
+|07      or |15E|07 to download the example door, which contains the same text.
+|07   2. Unzip the example and change it (or start from the five lines above).
+|07      Give it your own |15id|07 in door.md: lowercase letters, digits and dashes.
+|07   3. Zip the |15contents|07 so that door.md is at the top level of the .zip,
+|07      (one wrapping folder is also accepted).
+|07   4. Press |15U|07 and choose the .zip. If the validator finds a problem it
+|07      lists the file and line, and nothing is installed. Fix and upload again.
+|07   5. Your door appears under "Your own doors". Uploading the same id again
+|07      replaces it and keeps everyone's saved games.
+
+|14  Private or shared|07
+|08  ──────────────────────────────────────────────────────────────────────────|07
+
+|07  A new door is |15private|07: only you can see and play it. Press |15S|07 on the door
+|07  menu to |15share|07 it; it is then listed for every caller with your handle
+|07  beside it, and each caller gets their own saved game. Press |15S|07 again to
+|07  make it private. The sysop can switch any door off or remove it.
 
 |03  The validator refuses: files that are not .md/.ans/.txt/.anim, anything over
 |03  128 KB (2 MB per door), paths that try to escape the package, escape

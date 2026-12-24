@@ -89,6 +89,11 @@ wall-clock, output, delay, saved-state and news budgets (the constants at the to
 holds the door's globals. The language reference for door authors is `doors/example/door.md` - update it
 whenever a directive or function changes (`Expr::FUNCS` is the function whitelist).
 
+A door row has an owner (`owner_id`, 0 = global) and two switches: `shared` is the owner's (a caller's door
+is private until they share it from the door menu) and `enabled` is the sysop's. `Screens\Doors::canRun()` is
+the single access rule; launching another caller's door first shows who wrote it, because a door owns the
+screen and could imitate a BBS prompt. The door menu's `R` pages `doors/example/door.md` itself.
+
 `doors/*/` in the repo are the bundled **global** doors. `doors/locp` (Legend of the Crimson Packet) is a
 full game written only in DoorScript; its monster/master tables in `data/foes.md` are balanced against
 the level-up formulas in `scenes/people.md` (`won_master`) - change them together.

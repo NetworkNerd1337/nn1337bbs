@@ -16,13 +16,13 @@
 @menu
 E -> enter
 ENTER -> enter
-I -> instructions
+I -> call help
 L -> call list
 Q -> exit
 @end
 @goto start
 
-# instructions
+# help
 @cls
 |12  The Legend
 ---
@@ -46,7 +46,26 @@ Q -> exit
 |07  * At level 12, search the forest for the lair of the Packet.
 |07  * If you die, you are out until the next day (days roll over at 00:00 UTC).
 @pause
-@goto start
+@cls
+|10  Things nobody tells you
+---
+|07  * |15Callings.|07 Each has one skill, usable a few times a day in a fight:
+|07    Brute Forcer - |15Dictionary Attack|07 (triple damage); Cryptomancer -
+|07    |15Decrypt|07 (strike and mend yourself); Phreaker - |15Backdoor|07 (double
+|07    damage, double loot). You get more uses as you gain levels.
+|07  * |15The Patch Clinic|07 heals you for gold; the price per hit point rises
+|07    with your level. You are healed in full each new day.
+|07  * |15Gigabit Gems|07 turn up in the forest. Baud at the inn trades two of
+|07    them for a permanent boost to hit points, strength or defence.
+|07  * |15The inn|07 also has Trixie and Modem Mike, each good for one visit a
+|07    day, and rooms. Take a room and nobody can attack you in your sleep.
+|07  * |15Player fights.|07 You may ambush three sleeping warriors a day. Win
+|07    and you take the gold they carry; lose and they take yours.
+|07  * |15The bank|07 pays two percent a day, up to a limit that grows with you.
+|07  * In menus, the capital letter in brackets is the key. |15ENTER|07 picks the
+|07    obvious thing: attack in a fight, leave in a shop.
+@pause
+@return
 
 # enter
 @if init == 0
@@ -131,6 +150,9 @@ Q -> exit
 # stilldead
 @cls
 @art grave
+@if killedby != 0
+|07  |15{killedby}|07 found you asleep and deleted you. The gold you carried is gone.
+@end
 |07  You are |12dead|07, {u.name}. The realm will restore you from backup tomorrow
 |07  (days roll over at 00:00 UTC). Until then you may only haunt the news.
 
@@ -149,9 +171,13 @@ Q -> exit
 @set t.adef = iif(arm > 0, cell("armour", arm, "def"), 0)
 @set t.cname = iif(cls == 1, "Brute Forcer", iif(cls == 2, "Cryptomancer", "Phreaker"))
 @set t.need = iif(lvl < 12, cell("masters", lvl, "need"), 0)
+@set t.sname = iif(cls == 1, "Dictionary Attack", iif(cls == 2, "Decrypt", "Backdoor"))
 @return
 
 # town
+@if alive == 0
+@goto stilldead
+@end
 @set t.infor = 0
 @cls
 @art town
@@ -162,9 +188,16 @@ Q -> exit
   |02(|10I|02)nn - The Dropped Packet       (|10T|02)raining hall
   |02(|10Y|02)e Olde Bit Bank               (|10L|02)ist warriors
   |02(|10D|02)aily news                     (|10M|02)ake an announcement
-  |02(|10Q|02)uit to the BBS
+  |02(|10Q|02)uit to the BBS                (|10?|02) How to play
 
   |08HP |07(|10{num(hp)}|07/|10{num(mhp)}|07)  |08Gold |14{num(gold)}  |08Fights |15{ff}  |08Level |15{lvl}
+@if lvl >= 12
+  |08Experience |15{num(exp)}|08 - nothing left to learn. The Packet waits in the forest.
+@elif exp >= t.need
+  |08Experience |15{num(exp)}|08 of |15{num(t.need)}|08 - |14your master will see you now.
+@else
+  |08Experience |15{num(exp)}|08 of |15{num(t.need)}|08 needed to challenge your master
+@end
   |02The Town of Backbone - your command? |07\
 @menu
 F -> forest
@@ -179,6 +212,7 @@ Y -> bank
 L -> call list
 D -> call news
 M -> announce
+? -> call help
 Q -> quit
 @end
 @goto town
@@ -189,22 +223,29 @@ Q -> quit
 |10  {u.name}|02's stats |08- level {lvl} {t.cname}
 ---
   |02Hit points    : |10{num(hp)}|02 of |10{num(mhp)}
-  |02Strength      : |15{num(atk)}       |02Defence : |15{num(dfn)}
-  |02Weapon        : |15{t.wname} |08(+{t.watk})
-  |02Armour        : |15{t.aname} |08(+{t.adef})
+  |02Strength      : |15{pad(num(atk), 16)}|02Defence        : |15{num(dfn)}
+  |02Weapon        : |15{t.wname} |08(+{num(t.watk)})
+  |02Armour        : |15{t.aname} |08(+{num(t.adef)})
+  |02Skill         : |15{t.sname}|08 ({sk} left today)
   |02Experience    : |15{num(exp)}{iif(lvl < 12, "|08 (master at " + num(t.need) + ")", "")}
-  |02Gold on hand  : |14{num(gold)}       |02In the bank : |14{num(bank)}
-  |02Gems          : |13{gems}       |02Charm : |15{charm}
-  |02Forest fights : |15{ff}       |02Player fights : |15{pf}       |02Skill uses : |15{sk}
-  |02Kills         : |15{num(kills)}       |02Warriors slain : |15{pkills}       |02Packets purged : |12{purges}
+  |02Gold on hand  : |14{pad(num(gold), 16)}|02In the bank    : |14{num(bank)}
+  |02Gems          : |13{pad(str(gems), 16)}|02Charm          : |15{charm}
+  |02Forest fights : |15{pad(str(ff), 16)}|02Player fights  : |15{pf}
+  |02Kills         : |15{pad(num(kills), 16)}|02Warriors slain : |15{pkills}
+  |02Packets purged: |12{purges}
 ---
 @pause
 @return
 
 # quit
 @cls
+@if inn == 1
+|07  You climb the stairs to your room at the Dropped Packet and bolt the door.
+|08  (Nobody can attack you while you sleep there.)
+@else
 |07  You find a quiet spot behind the server racks and curl up in the cable trays.
 |08  (Warriors without a room at the inn can be attacked while they sleep.)
+@end
 
 |02  Farewell, {u.name}. The Packet will still be here tomorrow.
 @exit

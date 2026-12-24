@@ -1,5 +1,8 @@
 <!-- The Forest of Dark Fiber: hunting, random events, and the road to the lair. -->
 # forest
+@if alive == 0
+@goto stilldead
+@end
 @set t.infor = 1
 @cls
 @art forest
@@ -90,8 +93,10 @@ S -> search
 
   |02Take the bet? (|10Y|02/|10N|02) |07\
 @key t.k "YN"
-@if t.k == "N" or gold < 2
+@if t.k == "N"
   |08"Suit yourself." It goes back to handing out addresses nobody asked for.
+@elif gold < 2
+  |08It looks at your empty purse. "Half of nothing. Even I can't lease that."
 @else
 @set t.n = int(gold / 2)
 @if chance(48)
@@ -202,6 +207,7 @@ S -> search
 @set gold = 500
 @set bank = 0
 @set exp = 0
+@set sk = 1
 @set charm += 5
 @pause
 @goto town
