@@ -43,7 +43,12 @@ Q -> core_leave
 @goto node
 
 # core_slots
-@set t.max = min(t.mh - holds, cr // t.hp)
+@set t.max = 0
+@set t.cost = 0
+@while holds + t.max < t.mh and t.cost + 200 + 10 * (holds + t.max) <= cr
+@set t.cost += 200 + 10 * (holds + t.max)
+@set t.max += 1
+@end
 @if holds >= t.mh
   |12This frame cannot take another slot.|08 The rig yard sells bigger ones.
 @goto core_menu

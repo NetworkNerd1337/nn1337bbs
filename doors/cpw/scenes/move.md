@@ -1,6 +1,10 @@
 <!-- Moving about: single hops, the autopilot, arrival, scanning and the computer. -->
 # move
 @set t.dest = 0
+@if t.to == loc
+  |08You are already in node {loc}.
+@goto prompt
+@end
 @set t.ok = 0
 @set t.i = 1
 @while t.i <= 6
@@ -18,8 +22,11 @@
 
 <!-- One hop to the linked node t.to. -->
 # hop
-@if turns <= 0
+@if turns <= 0 and t.dest > 0
 @set t.dest = 0
+  |12Out of turns: the autopilot drops you here.|08 They come back at 00:00 UTC.
+@goto node
+@elif turns <= 0
   |12You are out of turns for today.|08 They come back at 00:00 UTC.
 @goto prompt
 @end
@@ -35,6 +42,7 @@
 @call dep_get
 @if t.cnt > 0 and t.own != u.id
 @set t.dest = 0
+@set t.inside = 0
 @goto blockade
 @end
 @set t.zone = cell("nodes", loc, "zone")
@@ -101,8 +109,22 @@
   |12You have no scanner.|08 The Core Exchange sells one.
 @goto prompt
 @end
+@set t.rc = "000000"
+@set t.j = 1
+@while t.j <= 60 and pget(ptop("worth", t.j), "init") == 1
+@set t.id = ptop("worth", t.j)
+@set t.pl = pget(t.id, "loc")
+@set t.i = 1
+@while t.i <= 6 and t.id != u.id
+@if cell("nodes", loc, "l" + t.i) == t.pl
+@set t.rc = substr(t.rc, 0, t.i - 1) + min(9, int(substr(t.rc, t.i - 1, 1)) + 1) + substr(t.rc, t.i, 6)
+@end
+@set t.i += 1
+@end
+@set t.j += 1
+@end
 
-  |03{pad("Node", 6)}{pad("Name", 24)}{pad("Zone", 10)}{pad("Exchange", 28)}Daemons
+  |03{pad("Node", 5)}{pad("Name", 22)}{pad("Zone", 10)}{pad("Exchange", 27)}{pad("Rigs", 5)}Daemons
 @set t.i = 1
 @while t.i <= 6
 @set t.l = cell("nodes", loc, "l" + t.i)
@@ -110,7 +132,8 @@
 @set t.n = t.l
 @call dep_get
 @set t.z = cell("nodes", t.l, "zone")
-  |15{pad(str(t.l), 6)}|07{pad(cell("nodes", t.l, "name"), 24)}{iif(t.z == 0, "|10Backbone  ", iif(t.z == 1, "|14Open Net  ", "|12Darknet   "))}|07{pad(iif(t.l == 1, "The Core Exchange", iif(t.l == g.hnode, "THE HIVE", iif(cell("nodes", t.l, "port") == 1, cell("nodes", t.l, "pname"), "-"))), 28)}{iif(t.cnt > 0 and t.own != u.id, "|12" + num(t.cnt), iif(t.cnt > 0, "|10" + num(t.cnt) + " (yours)", "|08-"))}
+@set t.rn = int(substr(t.rc, t.i - 1, 1))
+  |15{pad(str(t.l), 5)}|07{pad(cell("nodes", t.l, "name"), 22)}{iif(t.z == 0, "|10Backbone  ", iif(t.z == 1, "|14Open Net  ", "|12Darknet   "))}|07{pad(iif(t.l == 1, "The Core Exchange", iif(t.l == g.hnode, "THE HIVE", iif(cell("nodes", t.l, "port") == 1, cell("nodes", t.l, "pname"), "-"))), 27)}{pad(iif(t.rn == 0, "|08-", iif(t.rn == 9, "|159+", "|15" + t.rn)), 5)}{iif(t.cnt > 0 and t.own != u.id, "|12" + num(t.cnt), iif(t.cnt > 0, "|10" + num(t.cnt) + " (yours)", "|08-"))}
 @end
 @set t.i += 1
 @end

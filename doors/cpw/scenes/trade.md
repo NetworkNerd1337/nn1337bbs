@@ -17,11 +17,11 @@
 @set t.cap = cell("nodes", loc, "cap")
 
   |14Docking at {cell("nodes", loc, "pname")}...
-  |03{pad("Goods", 12)}{pad("They", 8)}{lpad("Price", 7)}{lpad("Their stock", 14)}{lpad("Aboard", 9)}
+  |03{pad("Goods", 12)}{pad("They", 8)}{lpad("Price", 7)}{lpad("Have / want", 14)}{lpad("Aboard", 9)}
 @set t.ci = 2
 @while t.ci >= 0
 @call com
-  |15{pad(t.cname, 12)}{iif(t.mode == 1, "|10sell    ", "|11buy     ")}|07{lpad(num(t.price), 7)}{lpad(num(t.q), 14)}{lpad(num(t.have), 9)}
+  |15{pad(t.cname, 12)}{iif(t.mode == 1, "|10sell    ", "|11buy     ")}|07{lpad(num(t.price), 7)}{lpad(iif(t.mode == 1, "have ", "want ") + num(t.q), 14)}{lpad(num(t.have), 9)}
 @set t.ci -= 1
 @end
   |08Credits |14{num(cr)}|08 · free slots |15{holds - cb - cc - ck}|08 of {holds}
@@ -29,6 +29,9 @@
 @set t.ci = 2
 @while t.ci >= 0
 @call com
+@if t.mode == 2 and t.have > 0 and t.q <= 0
+  |08They have all the {t.cname} they want today.
+@end
 @if t.mode == 2 and t.have > 0 and t.q > 0
 @set t.max = min(t.have, t.q)
   |11Sell how many {t.cname} at {num(t.price)}? |08[{t.max}]|14: |07\

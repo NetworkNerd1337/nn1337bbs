@@ -44,6 +44,8 @@ for ($n = 2; $n <= 5; $n++) foreach (['b', 'c', 'k'] as $ci => $g) { if ((int)$n
 ok(min($buy) > 0 && min($sell) > 0, 'a newcomer can trade all three goods without leaving the Backbone');
 
 // --- a new pilot
+$a->send(null, ['hello' => true]); $o = $a->send('D'); preg_match('/\[\s*(\d+)\]\s+Crimson Packet Wars/', $o, $m);
+has($a->send($m[1]), '0 pilot(s) on the Net', 'the title counts pilots, not visitors');
 $out = $enter($a);
 has($out, 'Welcome to the Net, Acid Burn', 'new pilot gets the introduction');
 $out = $a->send('');
@@ -54,6 +56,7 @@ has($a->send('?'), 'express: autopilot', 'command list');
 has($a->send('zz'), 'Unknown command', 'unknown commands are named as such');
 has($a->send('77'), 'No link from here to node 77', 'only linked nodes can be reached with a number');
 ok($pv('Acid Burn')['turns'] === 150, 'and a refused move costs no turn');
+has($a->send('1'), 'already in node 1', 'typing the node you are in says so');
 
 // --- trading: find a good sold at one starter exchange and bought at another, and run it
 $goods = ['b' => 'Bandwidth', 'c' => 'Cycles', 'k' => 'Keys']; $from = $to = 0; $good = '';
@@ -62,7 +65,7 @@ foreach ($goods as $g => $name) for ($x = 2; $x <= 5 && !$from; $x++) for ($y = 
 $ci = array_search($good, array_keys($goods), true); $cap = (int)$nodes['rows'][$from - 1][$col['cap']];
 has($a->send((string)$from), "Node     : $from ", 'a hop to a linked node'); ok($pv('Acid Burn')['turns'] === 149, 'costs one turn');
 $a->send('P');
-has($a->log, 'Their stock', 'docking shows the price board');
+has($a->log, 'Have / want', 'docking shows the price board');
 // answer every prompt: sell nothing we do not have; buy only the chosen good
 for ($i = 0; $i < 6 && str_contains($a->last['out'], 'how many'); $i++) $a->send(str_contains($a->last['out'], "Buy how many {$goods[$good]}") ? '' : '0');
 $p = $pv('Acid Burn'); $spent = 2000 - $p['cr'];
@@ -76,23 +79,30 @@ ok($p['c' . $good] === 0 && $p['cr'] > 2000, 'selling where it is wanted makes a
 // the economy is shared: the next pilot finds less stock and a higher price
 $enter($b); $b->send(''); $b->send((string)$from);
 $board = $b->send('P');
-ok(preg_match('/' . $goods[$good] . '\s+sell\s+(\d+)\s+([\d,]+)/', $board, $m) === 1 && (int)str_replace(',', '', $m[2]) === $cap - 20, 'another pilot sees the stock the first one left');
+ok(preg_match('/' . $goods[$good] . '\s+sell\s+(\d+)\s+have ([\d,]+)/', $board, $m) === 1 && (int)str_replace(',', '', $m[2]) === $cap - 20, 'another pilot sees the stock the first one left');
 for ($i = 0; $i < 6 && str_contains($b->last['out'], 'how many'); $i++) $b->send('0');
 has($b->log, 'Nothing changes hands', 'declining every offer is allowed');
 // a drained exchange charges more: 130% of base when empty against 70% when full
 $setv('', ['stk' => substr_replace((string)$pv('')['stk'], '0000', ($from - 1) * 12 + $ci * 4, 4)]);
-$b->send('P'); has($plain($b), 'Their stock', 'board again');
+$b->send('P'); has($plain($b), 'Have / want', 'board again');
 ok(!str_contains($b->last['out'], "Buy how many {$goods[$good]}"), 'an empty exchange has nothing to sell');
 for ($i = 0; $i < 6 && str_contains($b->last['out'], 'how many'); $i++) $b->send('0');
+// ...and one that wants no more of a good says so
+$wants = array_search(2, array_map(static fn($g) => (int)$nodes['rows'][$from - 1][$col[$g]], ['b', 'c', 'k']), true);
+$setv('', ['stk' => substr_replace((string)$pv('')['stk'], '0000', ($from - 1) * 12 + $wants * 4, 4)]);
+$setv('Cereal', ['c' . ['b', 'c', 'k'][$wants] => 5]);
+has($b->send('P'), 'all the ' . array_values($goods)[$wants] . ' they want today', 'an exchange that wants no more of a good says so');
+for ($i = 0; $i < 6 && str_contains($b->last['out'], 'how many'); $i++) $b->send('0');
+$setv('Cereal', ['c' . ['b', 'c', 'k'][$wants] => 0]);
 
 // --- turns run out; a new day brings them back and restocks the exchanges
 $setv('Acid Burn', ['turns' => 0]);
 has($a->send('1'), 'out of turns', 'no turns, no hop'); has($a->send('P'), 'out of turns', 'and no docking');
 $setv('Acid Burn', ['day' => $pv('Acid Burn')['day'] - 1]);
-has($a->send(''), 'A new day', 'the next day'); ok($pv('Acid Burn')['turns'] === 150, 'restores the turns');
+has($a->send('1'), 'A new day', 'midnight is noticed at the next command, whatever it is'); ok($pv('Acid Burn')['turns'] === 149 && $pv('Acid Burn')['loc'] === 1, 'which then goes ahead');
 $setv('', ['day' => $pv('')['day'] - 1]);
-$enter($a);
-ok($stock($from, $ci) === intdiv($cap, 5), 'exchanges recover a fifth of their stock each day');
+$a->send('');
+ok($stock($from, $ci) === intdiv($cap, 5), 'exchanges recover a fifth of their stock each day, without a trip to the title screen');
 ok($stock($to, 0) <= (int)$nodes['rows'][$to - 1][$col['cap']], 'and never beyond their capacity');
 
 // --- the autopilot (inside the Backbone nothing can interrupt it)
@@ -102,6 +112,7 @@ has($a->seq('E', '3'), 'Node     : 3 ', 'express flies a multi-hop route'); ok($
 has($a->seq('E', '3'), 'Command', 'express to where you already are does nothing'); ok($pv('Acid Burn')['turns'] === $t0 - 2, 'and costs nothing');
 $setv('Acid Burn', ['turns' => 1]); $a->seq('E', '2');
 ok($pv('Acid Burn')['loc'] === 1 && $pv('Acid Burn')['turns'] === 0, 'the autopilot stops where the turns run out');
+has($plain($a), 'the autopilot drops you here', 'says so'); has($plain($a), 'Node     : 1 ', 'and shows where that is');
 $setv('Acid Burn', ['turns' => 150]);
 
 // --- the Core Exchange and the bank
@@ -110,6 +121,10 @@ $setv('Acid Burn', ['cr' => 10000]);
 $a->seq('D', '10'); ok($pv('Acid Burn')['dmn'] === 60 && $pv('Acid Burn')['cr'] === 9400, 'daemons cost 60 each');
 $a->seq('S', '5'); ok($pv('Acid Burn')['shd'] === 5 && $pv('Acid Burn')['cr'] === 8800, 'shields cost 120 a point');
 $a->seq('P', '2'); ok($pv('Acid Burn')['holds'] === 22 && $pv('Acid Burn')['cr'] === 8800 - 400 - 410, 'each slot costs a little more than the last');
+$setv('Acid Burn', ['cr' => 3000, 'holds' => 20]); $a->send('P');
+has($plain($a), '[6]', 'the suggested number of slots is what the credits really cover'); $a->send('');
+ok($pv('Acid Burn')['holds'] === 26 && $pv('Acid Burn')['cr'] === 3000 - 2550, 'and ENTER buys exactly that');
+$setv('Acid Burn', ['cr' => 7990, 'holds' => 22]);
 $a->seq('T'); has($plain($a), 'costs 8,000', 'the scanner needs 8,000 credits');
 $a->seq('B', 'D', 'abc'); has($plain($a), 'Nothing is deposited', 'a typo at the bank moves nothing');
 $a->seq('D', '1000'); ok($pv('Acid Burn')['bank'] === 1000, 'deposit'); $a->seq('W', ''); ok($pv('Acid Burn')['bank'] === 0, 'ENTER withdraws everything'); $a->send('L');
@@ -130,6 +145,12 @@ $a->seq('D', 'L', '200');
 ok($dep($open) === [$uid('Acid Burn'), 200] && $pv('Acid Burn')['dmn'] === 300, 'deployed daemons are recorded for the node');
 has($a->send(''), '200 on guard for you', 'and shown to their owner');
 $a->seq('D', 'T', '50'); ok($dep($open)[1] === 150 && $pv('Acid Burn')['dmn'] === 350, 'some can be taken back');
+// a pilot who was already in the node cannot adopt the blockade, but can attack it from inside
+$setv('Cereal', ['loc' => $open, 'prev' => 4, 'dmn' => 20, 'turns' => 100]); $b->send('');
+has($b->send('D'), 'daemons belonging to Acid Burn hold this node', 'the deploy command will not touch another pilot\'s daemons');
+ok($dep($open) === [$uid('Acid Burn'), 150] && $pv('Cereal')['dmn'] === 20, 'nothing changed hands');
+has($b->send('A'), 'daemons belonging to Acid Burn hold this node', 'attack offers the blockade');
+has($b->send('R'), 'leave them where they are', 'backing off from inside stays put'); ok($pv('Cereal')['loc'] === $open, 'in the same node');
 $setv('Cereal', ['loc' => 4, 'prev' => 1, 'dmn' => 50, 'turns' => 100]); $b->send('');
 has($b->send((string)$open), 'daemons belonging to Acid Burn hold this node', 'another pilot runs into the blockade');
 has($b->send('R'), 'Node     : 4 ', 'and can retreat the way they came');
@@ -142,6 +163,9 @@ ok($dep($open) === [0, 0], 'a strong one clears it'); ok($pv('Cereal')['loc'] ==
 $setv('Acid Burn', ['loc' => $open, 'cr' => 10000, 'dmn' => 40, 'shd' => 0, 'ck' => 10, 'last' => time()]);
 $setv('Cereal', ['dmn' => 5000, 'cr' => 0, 'cb' => 0, 'cc' => 0, 'ck' => 0, 'holds' => 20]); $b->send('');
 has($plain($b), 'Rigs     : Acid Burn', 'other rigs in the node are listed');
+$setv('Cereal', ['scan' => 1, 'loc' => 4]); $b->send('');
+ok(preg_match('/^\s*' . $open . '\s.*\s1\s+-\s*$/m', $b->send('S')) === 1, 'the scanner counts the rigs next door');
+$setv('Cereal', ['loc' => $open]); $b->send('');
 has($b->seq('A', '1'), 'at the controls', 'a pilot who was active in the last 15 minutes cannot be raided');
 $setv('Acid Burn', ['last' => time() - 3600]);
 $b->seq('A', '1', '');
@@ -191,6 +215,9 @@ $setv('Acid Burn', ['dmn' => 10, 'shd' => 0, 'cr' => 5000, 'cb' => 7, 'turns' =>
 $a->seq('A', '');
 $p = $pv('Acid Burn'); ok($p['loc'] === 1 && $p['cb'] === 0 && $p['cr'] === 4500 && $p['rig'] === 4, 'a wrecked rig loses payload and a tenth of its credits, and keeps its frame');
 $a->send('');
+$setv('Acid Burn', ['loc' => $hive, 'dmn' => 0]); $a->send('');
+has($a->send('A'), 'no daemons to send', 'attacking the Hive with nothing says why not'); ok($a->mode() === 'pause', 'and waits for a key before the screen is cleared');
+$a->send(''); $setv('Acid Burn', ['loc' => 1]); $a->send('');
 
 // --- quitting, and nothing on any screen was wider than the terminal
 has($a->send('Q'), 'docked in the Backbone', 'quit says whether the rig is safe'); has($a->send('Y'), 'Returning to', 'and leaves the door');
@@ -211,3 +238,9 @@ for ($i = 0; $i < 700 && $err === ''; $i++) {
     if (str_contains($o, 'Door # or command')) $enter($m);
 }
 ok($err === '', 'no script errors in 700 random keys' . ($err ? ": $err" : ''));
+
+// --- a crowded node still fits the screen
+$crowd = [];
+foreach (['Lord Nikon', 'The Phantom Phreak', 'Zero Cool', 'Crash Override', 'Razor And Blade', 'The Plague', 'Joey Pardella', 'Captain Crunch'] as $i => $n) { $c = new Caller($cfg, $db, "10.4.1.$i"); nn_register($c, $n); $enter($c); $c->send(''); $crowd[] = $c; }
+$o = $crowd[0]->send('');
+ok(preg_match('/Rigs     : (.*)$/m', $o, $m) === 1 && mb_strlen(rtrim($m[0])) <= 79 && str_contains($m[1], 'more'), 'a long list of rigs is cut short: ' . trim($m[1] ?? ''));

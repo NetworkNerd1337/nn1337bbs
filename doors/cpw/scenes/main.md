@@ -7,11 +7,15 @@
 @if g.day != sys.day
 @call world_day
 @end
+@set t.np = 0
+@while t.np < 200 and pget(ptop("worth", t.np + 1), "init") == 1
+@set t.np += 1
+@end
 
 @if g.purged > 0
-|08      {pcount()} pilot(s) on the Net · |04the Hive has been broken |12{g.purged}|04x · last by |12{g.hero}
+|08      {t.np} pilot(s) on the Net · |04the Hive has been broken |12{g.purged}|04x · last by |12{g.hero}
 @else
-|08      A door game for |07{sys.bbs}|08 · {pcount()} pilot(s) on the Net · |04the Hive stands
+|08      A door game for |07{sys.bbs}|08 · {t.np} pilot(s) on the Net · |04the Hive stands
 @end
       |03(|11E|03)nter the Net   (|11I|03)nstructions   (|11R|03)ankings   (|11Q|03)uit
       |03Your choice, pilot? |07\
@@ -97,6 +101,7 @@ Q -> exit
 @set shd = 0
 @set turns = 150
 @set day = sys.day
+@set worth = 9000
 @set seen = "1" + repeat("0", 80) + repeat("0", 18)
 @news "|11" + u.name + "|03 jacked in with a second-hand Scout Frame."
 @pause
@@ -105,6 +110,9 @@ Q -> exit
 
 <!-- Things that must be true every time the pilot is at a prompt. -->
 # upkeep
+@if g.day != sys.day
+@call world_day
+@end
 @if day != sys.day
 @set day = sys.day
 @set turns = 150
@@ -146,16 +154,21 @@ Q -> exit
   |03Daemons  |08: |12{num(t.cnt)} |08on guard for |07{iif(t.own == u.id, "you", pname(t.own))}
 @end
 @set t.i = 1
+@set t.more = 0
 @set t.rigs = ""
 @while t.i <= 40 and ptop("worth", t.i) > 0
 @set t.id = ptop("worth", t.i)
 @if t.id != u.id and pget(t.id, "init") == 1 and pget(t.id, "loc") == loc
+@if len(t.rigs) + len(pname(t.id)) > 50
+@set t.more += 1
+@else
 @set t.rigs = t.rigs + iif(len(t.rigs) > 0, "|08, ", "") + "|07" + pname(t.id)
+@end
 @end
 @set t.i += 1
 @end
 @if len(t.rigs) > 0
-  |03Rigs     |08: {t.rigs}
+  |03Rigs     |08: {t.rigs}{iif(t.more > 0, " |08and " + t.more + " more", "")}
 @end
 @call links
   |03Links    |08: {t.ls}
@@ -177,6 +190,7 @@ Q -> exit
 # prompt
   |03Command |08[|11{turns}|08 turns · |14{num(cr)}|08 cr] (|15?|08=help)|14: |07\
 @input t.cmd 6
+@call upkeep
 @set t.cmd = upper(t.cmd)
 @set t.to = int(t.cmd)
 @if t.to > 0

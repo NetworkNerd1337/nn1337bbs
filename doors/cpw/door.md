@@ -1,7 +1,7 @@
 ---
 name: Crimson Packet Wars
 id: cpw
-version: 1.0
+version: 1.1
 author: NN1337 BBS
 description: Trade and raid across the Net. Break the Hive.
 entry: start
