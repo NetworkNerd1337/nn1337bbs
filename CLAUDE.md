@@ -11,11 +11,12 @@ MySQL in production, SQLite for tests and local dev. The repository root is the 
 
 ```bash
 php tests/run.php                  # whole suite, in-memory SQLite
-php tests/run.php locp             # one file: tests/test_<name>.php  (auth, bbs, door, hardening, locp)
+php tests/run.php locp             # one file: tests/test_<name>.php  (auth, bbs, cpw, door, hardening, locp)
 NN_VERBOSE=1 php tests/run.php     # list every passing check too
 NN_TEST_DSN='mysql:host=127.0.0.1;dbname=nn_test;charset=utf8mb4' NN_TEST_USER=u NN_TEST_PASS=p php tests/run.php   # same suite on MySQL (drops all tables in that DB)
 php bin/door-lint.php doors/locp   # compile/validate a door directory; this is exactly the upload validator
 php bin/make-locp-art.php          # regenerate doors/locp/art/* (all of that directory is generated)
+php bin/make-cpw-art.php; php bin/make-cpw-data.php   # same for doors/cpw/art/* and doors/cpw/data/net.md
 php -S 127.0.0.1:8000 -t .         # dev server; needs ./config.php (see README)
 python3 nn1337.py http://127.0.0.1:8000/   # terminal client against the dev server
 find . -name '*.php' -not -path './storage/*' -print0 | xargs -0 -n1 php -l   # syntax check (CI does this)
@@ -102,6 +103,12 @@ screen and could imitate a BBS prompt. The door menu's `R` pages `doors/example/
 `doors/*/` in the repo are the bundled **global** doors. `doors/locp` (Legend of the Crimson Packet) is a
 full game written only in DoorScript; its monster/master tables in `data/foes.md` are balanced against
 the level-up formulas in `scenes/people.md` (`won_master`) - change them together.
+`doors/cpw` (Crimson Packet Wars) is a multi-player trading game. Its map and autopilot table
+(`data/net.md`) and all of its art are generated (`bin/make-cpw-data.php`, `bin/make-cpw-art.php`); the map is
+fixed by a seed, and regenerating it with a different one strands existing pilots' positions and stock.
+DoorScript has no arrays, so the shared economy lives in two packed strings (`g.stk`, `g.dep`), read and written
+one fixed-width field at a time by the `stk_*`/`dep_*` scenes. Strings are capped at 2,000 characters when
+stored, which is what bounds the map at 99 nodes.
 
 ### Database
 `Schema::TABLES` is one portable DDL (placeholders `{PK}`, `{TEXT}`) for both drivers; `migrate()` is

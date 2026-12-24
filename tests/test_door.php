@@ -3,7 +3,7 @@ use NN\Door\Compiler;
 use NN\Door\Package;
 
 [$cfg, $db, $dir] = nn_test_env();
-ok($db->val("SELECT COUNT(*) FROM doors WHERE owner_id=0") == 2, 'bundled doors (example + locp) install as global doors');
+ok($db->val("SELECT COUNT(*) FROM doors WHERE owner_id=0") == 3, 'bundled doors (example, locp, cpw) install as global doors');
 $a = new Caller($cfg, $db, '10.2.0.1'); nn_register($a, 'Acid Burn');
 $b = new Caller($cfg, $db, '10.2.0.2'); nn_register($b, 'Cereal');
 $doorNo = static function (Caller $c, string $name): string {

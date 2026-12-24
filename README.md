@@ -32,6 +32,8 @@ Bundled global doors:
 
 * **Legend of the Crimson Packet** (`doors/locp`) - a daily-turn fantasy RPG: forest fights, shops, bank,
   inn, masters, player-vs-player, and a red dragon made of packet fragments.
+* **Crimson Packet Wars** (`doors/cpw`) - a daily-turn trading and combat game for many players: 99 nodes,
+  exchanges with shared stock and prices, rigs, daemons, blockades, raids on other pilots and a siege of the Hive.
 * **Port Scanner Pete** (`doors/example`) - a small guessing game written to be read.
 
 ## Requirements

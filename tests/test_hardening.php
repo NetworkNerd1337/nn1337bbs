@@ -164,5 +164,5 @@ for ($i = 0; $i < 6; $i++) $procs[] = proc_open([PHP_BINARY, $worker, $sdb, "$sd
 $outs = []; foreach ($procs as $i => $p) { $outs[] = stream_get_contents($pipes[$i][1]); proc_close($p); }
 ok($outs === array_fill(0, 6, 'ok'), 'six simultaneous first requests all succeed: ' . implode(',', array_unique($outs)));
 $chk = new NN\Db(['dsn' => "sqlite:$sdb"]);
-ok((int)$chk->val('SELECT COUNT(*) FROM users') === 1 && (int)$chk->val('SELECT COUNT(*) FROM doors') === 2 && (int)$chk->val('SELECT COUNT(*) FROM conferences') === 6, 'and setup ran exactly once');
+ok((int)$chk->val('SELECT COUNT(*) FROM users') === 1 && (int)$chk->val('SELECT COUNT(*) FROM doors') === 3 && (int)$chk->val('SELECT COUNT(*) FROM conferences') === 6, 'and setup ran exactly once');
 NN\Door\Package::rm($sdir);
