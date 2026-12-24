@@ -149,6 +149,10 @@ ENTER -> blockade_retreat
 @goto blockade_menu
 
 # blockade_retreat
+@if t.inside == 1
+  |08You leave them where they are.
+@goto prompt
+@end
 @set t.x = loc
 @set loc = prev
 @set prev = t.x
@@ -187,6 +191,10 @@ ENTER -> blockade_retreat
 @end
 @set t.n = loc
 @call dep_get
+@if t.cnt > 0 and t.own != u.id
+  |12{num(t.cnt)} daemons belonging to {pname(t.own)} hold this node.|08 Break them first (|15A|08).
+@goto prompt
+@end
   |07You have |15{num(t.cnt)}|07 daemons on guard here and |15{num(dmn)}|07 aboard.
   |03(|11L|03)eave some   (|11T|03)ake some back   (|11Q|03)uit |14: |07\
 @menu
@@ -245,6 +253,12 @@ ENTER -> prompt
 @if cell("nodes", loc, "zone") == 0
   |12The Backbone patrols would have your rig in pieces before you finished.
 @goto prompt
+@end
+@set t.n = loc
+@call dep_get
+@if t.cnt > 0 and t.own != u.id
+@set t.inside = 1
+@goto blockade
 @end
 @set t.i = 1
 @set t.found = 0
@@ -353,6 +367,7 @@ ENTER -> prompt
 @end
 @call commit
 @if t.atk <= 0
+@pause
 @cls
 @goto node
 @end
