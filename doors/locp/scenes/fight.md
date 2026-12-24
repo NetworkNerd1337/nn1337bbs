@@ -10,7 +10,7 @@
 
   |02Your hit points: |10{num(hp)}   |02{t.ename}|02's hit points: |12{num(t.ehp)}
 
-  |02(|10A|02)ttack   (|10S|02)kill [{sk}]   (|10R|02)un   (|10V|02)iew stats
+  |02(|10A|02)ttack   (|10S|02)kill: {t.sname} [{sk}]   (|10R|02)un   (|10V|02)iew stats
   |02Your command? |07\
 @menu
 A -> fight_attack

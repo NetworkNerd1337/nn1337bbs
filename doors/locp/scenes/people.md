@@ -14,7 +14,8 @@
   |07Your master is |15{t.mname}|07.
   |07You have |15{num(exp)}|07 experience; you need |15{num(t.need)}|07 to challenge.
 
-  |02(|10Q|02)uestion your master   (|10A|02)ttack your master   (|10R|02)eturn to town |07\
+  |02(|10Q|02)uestion your master   (|10A|02)ttack your master   (|10R|02)eturn to town
+  |02The Training Hall - your command? |07\
 @menu
 Q -> train_ask
 A -> train_fight
@@ -140,8 +141,8 @@ ENTER -> town
 @while t.i <= 40 and ptop("exp", t.i) > 0
 @set t.id = ptop("exp", t.i)
 @if t.id != u.id and pget(t.id, "init") == 1 and pget(t.id, "alive") == 1 and pget(t.id, "inn") == 0 and pget(t.id, "lvl") >= lvl - 1
-  |10{pad(pname(t.id), 24)}|07level {pget(t.id, "lvl")}
 @set t.found += 1
+  |15{lpad(str(t.found), 3)}  |10{pad(pname(t.id), 24)}|07level {pget(t.id, "lvl")}
 @end
 @set t.i += 1
 @end
@@ -151,19 +152,47 @@ ENTER -> town
 @goto town
 @end
 
-  |02Attack whom? (ENTER = nobody) |07\
+  |08You have |15{pf}|08 player fight(s) left today.
+  |02Attack whom? Number or name (ENTER = nobody) |07\
 @input t.who 20
 @if len(t.who) == 0
 @goto town
 @end
+@set t.eid = 0
+@set t.n = int(t.who)
+@if t.n >= 1 and t.n <= t.found and str(t.n) == t.who
+@set t.i = 1
+@set t.c = 0
+@while t.i <= 40 and ptop("exp", t.i) > 0 and t.eid == 0
+@set t.id = ptop("exp", t.i)
+@if t.id != u.id and pget(t.id, "init") == 1 and pget(t.id, "alive") == 1 and pget(t.id, "inn") == 0 and pget(t.id, "lvl") >= lvl - 1
+@set t.c += 1
+@if t.c == t.n
+@set t.eid = t.id
+@end
+@end
+@set t.i += 1
+@end
+@else
 @set t.eid = pfind(t.who)
+@end
 @if t.eid == 0 or t.eid == u.id or pget(t.eid, "init") != 1 or pget(t.eid, "alive") != 1 or pget(t.eid, "inn") == 1 or pget(t.eid, "lvl") < lvl - 1
   |12You cannot find anyone like that sleeping in the open.
 @pause
 @goto town
 @end
-@set pf -= 1
 @set t.ename = pname(t.eid)
+  |02Ambush |15{t.ename}|02, level {pget(t.eid, "lvl")}? (|10Y|02/|10N|02) |07\
+@key t.k "YN"
+@if t.k == "N"
+@goto town
+@end
+@if pget(t.eid, "alive") != 1 or pget(t.eid, "inn") == 1
+  |12Too late - {t.ename} is no longer there.
+@pause
+@goto town
+@end
+@set pf -= 1
 @set t.ew = pget(t.eid, "wpn")
 @set t.ewpn = iif(t.ew > 0, lower(cell("weapons", t.ew, "name")), "bare fists")
 @set t.ehp = pget(t.eid, "mhp")

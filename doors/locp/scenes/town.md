@@ -20,7 +20,7 @@
   |07{t.blurb}
 
   |02(|10B|02)uy   (|10S|02)ell what you carry   (|10R|02)eturn to town      |08Gold: |14{num(gold)}
-  |02Your command? |07\
+  |02{t.title} - your command? |07\
 @menu
 B -> shop_list
 S -> shop_sell
@@ -33,14 +33,15 @@ ENTER -> town
 @cls
 |14  {t.title}
 ---
+@set t.have = iif(t.shop == "weapons", wpn, arm)
 |03   #  {pad("Item", 26)}{lpad("Price", 14)}{lpad(iif(t.col == "atk", "Attack", "Defence"), 10)}
 @set t.i = 1
 @while t.i <= rows(t.shop)
-  |15{lpad(str(t.i), 2)}  |11{pad(cell(t.shop, t.i, "name"), 26)}|14{lpad(num(cell(t.shop, t.i, "price")), 14)}|07{lpad("+" + cell(t.shop, t.i, t.col), 10)}
+  |15{lpad(str(t.i), 2)}{iif(t.i == t.have, "|10* ", "  ")}|11{pad(cell(t.shop, t.i, "name"), 26)}|14{lpad(num(cell(t.shop, t.i, "price")), 14)}|07{lpad("+" + cell(t.shop, t.i, t.col), 10)}
 @set t.i += 1
 @end
 
-  |08You have |14{num(gold)}|08 gold. Your current item is traded in at half price.
+  |08You have |14{num(gold)}|08 gold. |10*|08 marks what you carry; it is traded in at half price.
   |02Buy which number? (ENTER = none) |07\
 @inputnum t.n 2
 @if t.n < 1 or t.n > rows(t.shop)
@@ -105,7 +106,8 @@ ENTER -> town
   |07You are down |12{num(t.hurt)}|07 hit points. A full patch costs |14{num(t.hurt * t.rate)}|07 gold.
   |08You have |14{num(gold)}|08 gold.
 
-  |02(|10H|02)eal all you can afford   (|10R|02)eturn |07\
+  |02(|10H|02)eal all you can afford   (|10R|02)eturn
+  |02The Patch Clinic - your command? |07\
 @menu
 H -> healer_do
 R -> healer_out
@@ -140,7 +142,8 @@ ENTER -> healer_out
 
   |02Gold on hand: |14{num(gold)}     |02In the bank: |14{num(bank)}
 
-  |02(|10D|02)eposit   (|10W|02)ithdraw   (|10R|02)eturn to town |07\
+  |02(|10D|02)eposit   (|10W|02)ithdraw   (|10R|02)eturn to town
+  |02Ye Olde Bit Bank - your command? |07\
 @menu
 D -> bank_dep
 W -> bank_wd
@@ -151,24 +154,28 @@ ENTER -> town
 
 # bank_dep
   |02Deposit how much? (ENTER = everything) |07\
-@inputnum t.n 12
-@if t.n == 0 or t.n > gold
-@set t.n = gold
-@end
+@input t.s 12
+@set t.n = iif(len(t.s) == 0, gold, min(gold, int(t.s)))
+@if t.n <= 0
+  |08"That is not an amount," says the teller. Nothing is deposited.
+@else
 @set gold -= t.n
 @set bank += t.n
   |10Deposited {num(t.n)} gold.
+@end
 @pause
 @goto bank
 
 # bank_wd
   |02Withdraw how much? (ENTER = everything) |07\
-@inputnum t.n 12
-@if t.n == 0 or t.n > bank
-@set t.n = bank
-@end
+@input t.s 12
+@set t.n = iif(len(t.s) == 0, bank, min(bank, int(t.s)))
+@if t.n <= 0
+  |08"That is not an amount," says the teller. Nothing is withdrawn.
+@else
 @set bank -= t.n
 @set gold += t.n
   |10Withdrew {num(t.n)} gold.
+@end
 @pause
 @goto bank

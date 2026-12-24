@@ -178,12 +178,13 @@ final class Sysop extends Screen
     private function doors(): void
     {
         $a = $this->a; $a->ln();
-        $a->ln('|03   ' . Ansi::pad('ID', 5) . Ansi::pad('Name', 34) . Ansi::pad('Ver', 8) . Ansi::pad('Owner', 16) . Ansi::pad('Runs', 6) . 'On');
+        $a->ln('|03   ' . Ansi::pad('ID', 5) . Ansi::pad('Name', 34) . Ansi::pad('Ver', 8) . Ansi::pad('Owner', 16) . Ansi::pad('Runs', 6) . 'On  Shared');
         foreach ($a->db->all('SELECT d.*, u.handle FROM doors d LEFT JOIN users u ON u.id=d.owner_id ORDER BY d.owner_id, d.id') as $d) {
-            $a->ln('   |14' . Ansi::pad((string)$d['id'], 5) . '|15' . Ansi::pad($this->e($d['name']), 34) . '|07' . Ansi::pad($this->e($d['version']), 8) . '|03' . Ansi::pad((int)$d['owner_id'] ? $this->e($d['handle']) : 'GLOBAL', 16) . '|07' . Ansi::pad((string)$d['runs'], 6) . ((int)$d['enabled'] ? '|10yes' : '|12no'));
+            $a->ln('   |14' . Ansi::pad((string)$d['id'], 5) . '|15' . Ansi::pad($this->e($d['name']), 34) . '|07' . Ansi::pad($this->e($d['version']), 8) . '|03' . Ansi::pad((int)$d['owner_id'] ? $this->e($d['handle']) : 'GLOBAL', 16) . '|07' . Ansi::pad((string)$d['runs'], 6) . ((int)$d['enabled'] ? '|10yes ' : '|12no  ') . ((int)$d['owner_id'] ? ((int)$d['shared'] ? '|10yes' : '|08no') : '|08-'));
         }
         $a->ln();
         $a->ln('|07 Commands: |15G|07 install/upgrade a GLOBAL door from a .zip   |15T <id>|07 toggle on/off   |15D <id>|07 delete');
+        $a->ln('|08 A caller\'s shared door that is switched off is hidden from everyone but its owner.');
         $this->askLine('Door manager', 'dcmd', 10);
     }
     public function s_dcmd(?string $in): void

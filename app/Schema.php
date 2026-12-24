@@ -28,7 +28,7 @@ final class Schema
             uploader_id INT NOT NULL, uploader VARCHAR(32) NOT NULL, created_at INT NOT NULL, downloads INT NOT NULL DEFAULT 0, approved INT NOT NULL DEFAULT 0",
         'doors' => "id {PK}, slug VARCHAR(32) NOT NULL, name VARCHAR(50) NOT NULL, descr VARCHAR(120) NOT NULL DEFAULT '', version VARCHAR(16) NOT NULL DEFAULT '1.0',
             author VARCHAR(40) NOT NULL DEFAULT '', owner_id INT NOT NULL DEFAULT 0, enabled INT NOT NULL DEFAULT 1, dir VARCHAR(80) NOT NULL,
-            installed_at INT NOT NULL, runs INT NOT NULL DEFAULT 0",
+            installed_at INT NOT NULL, runs INT NOT NULL DEFAULT 0, shared INT NOT NULL DEFAULT 0",
         'door_state' => "door_id INT NOT NULL, user_id INT NOT NULL, data {TEXT} NOT NULL, updated_at INT NOT NULL, PRIMARY KEY (door_id, user_id)",
         'door_news' => "id {PK}, door_id INT NOT NULL, day INT NOT NULL, body VARCHAR(255) NOT NULL, created_at INT NOT NULL",
         'oneliners' => "id {PK}, user_id INT NOT NULL, handle VARCHAR(32) NOT NULL, body VARCHAR(70) NOT NULL, created_at INT NOT NULL",
@@ -48,6 +48,13 @@ final class Schema
                 '{TEXT}' => $my ? 'MEDIUMTEXT' : 'TEXT',
             ]);
             $db->pdo->exec("CREATE TABLE IF NOT EXISTS $name ($cols)" . ($my ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : ''));
+        }
+        // Columns added after the first release: CREATE TABLE IF NOT EXISTS leaves an existing table alone.
+        foreach (['doors' => ['shared' => 'INT NOT NULL DEFAULT 0']] as $table => $cols) {
+            foreach ($cols as $col => $type) {
+                try { $db->pdo->query("SELECT $col FROM $table LIMIT 1"); }
+                catch (\PDOException) { $db->pdo->exec("ALTER TABLE $table ADD COLUMN $col $type"); }
+            }
         }
         foreach (self::INDEXES as $ix => $on) {
             try { $db->pdo->exec("CREATE INDEX $ix ON $on"); } catch (\PDOException) { /* already exists */ }

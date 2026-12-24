@@ -22,9 +22,11 @@ The board runs on shared web hosting, so only HTTPS/443 is reachable - there is 
 ## Doors
 
 A door is a `.zip` of Markdown files run by a sandboxed interpreter ("DoorScript"): no compiled code, no
-access to the server. The sysop installs global doors; every caller can upload up to five private ones.
-The full language reference is [`doors/example/door.md`](doors/example/door.md), and the example door it
-belongs to is downloadable from the door menu.
+access to the server. The sysop installs global doors; every caller can upload up to five of their own.
+A caller's door is private until they share it from the door menu (`S`), after which every caller can play
+it; the sysop can switch off or delete any door in the Door Manager.
+The full language reference is [`doors/example/door.md`](doors/example/door.md). Callers can read it inside
+the BBS (`R` on the door menu) or download the example door it belongs to (`E`).
 
 Bundled global doors:
 

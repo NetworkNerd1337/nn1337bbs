@@ -93,3 +93,55 @@ $out = $c->compile($src); ok($out !== null, 'control-flow sample compiles: ' . i
 Package::installDir($db, $dir, $src, (int)$db->val("SELECT id FROM users WHERE handle_lc='cereal'"));
 $n = $doorNo($b, 'My Door'); $o = $b->send($n);
 has($o, "B\r\n012\r\n{literal} bold", 'if/elif/else, while, interpolation and markdown behave');
+
+// --- sharing: a caller's door is private until its owner shares it
+$menu = static function (Caller $c): string { $c->send(null, ['hello' => true]); $c->send('D'); return preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', (string)$c->last['out']); };
+$numOf = static function (string $screen, string $name): string { return preg_match('/\[\s*(\d+)\]\s+' . preg_quote($name, '/') . '/', $screen, $m) ? $m[1] : '0'; };
+$shareMan = "---\nname: Share Me\nid: shareme\nversion: 0.1\nauthor: me\ndescription: sharing test\n---\n";
+$menu($a); has($upload($a, $mk(['door.md' => $shareMan, 'scenes/a.md' => "# start\n|14Hello {u.name}, visit {visits + 1}\n@set visits += 1\n@pause\n@exit\n"])), 'passed validation', 'door to share installs');
+$sid = (int)$db->val("SELECT id FROM doors WHERE slug='shareme'");
+ok((int)$db->val('SELECT shared FROM doors WHERE id=?', [$sid]) === 0, 'a new door starts private');
+$s = $menu($a); has($s, 'Share Me', 'owner sees it'); has($s, '(private)', 'marked private');
+ok($numOf($menu($b), 'Share Me') === '0', 'another caller does not see it');
+// only the owner can share, and only their own door
+$b->send('S'); has($b->send('1'), 'not one of your doors', 'a caller cannot share a door that is not theirs'); $b->send('');
+$s = $menu($a); $a->send('S'); has($a->send($numOf($s, 'Share Me')), 'is now shared', 'owner shares the door'); $a->send('');
+has($menu($a), '(shared)', 'owner sees it marked shared');
+$s = $menu($b); $n = $numOf($s, 'Share Me'); ok($n !== '0', 'now every caller sees it'); has($s, 'by Acid Burn', 'with the author\'s handle'); has($s, 'Doors shared by other callers', 'in its own section');
+has($b->send($n), 'was written by the caller Acid Burn', 'launching it first says who wrote it');
+has($b->last['out'], 'never asks for your password', 'and warns about passwords');
+has($b->send(''), 'Hello Cereal, visit 1', 'then the shared door runs for the other caller');
+$b->seq('', ''); $s = $menu($b); $b->send($numOf($s, 'Share Me')); has($b->send(''), 'visit 2', 'each caller has their own saved state');
+$s = $menu($a); has($a->send($numOf($s, 'Share Me')), 'Hello Acid Burn, visit 1', 'the owner goes straight in, with their own state'); $a->seq('', '');
+// the visitor cannot delete or unshare it
+$s = $menu($b); $b->send('X'); has($b->send($numOf($s, 'Share Me')), 'not one of your doors', 'a visitor cannot delete a shared door'); $b->send('');
+$s = $menu($b); $b->send('S'); has($b->send($numOf($s, 'Share Me')), 'not one of your doors', 'nor unshare it'); $b->send('');
+// the sysop's switch hides it from everyone but the owner, even mid-game
+$s = $menu($b); $b->send($numOf($s, 'Share Me')); $b->send('');                    // b is inside the door, at its pause
+$db->update('doors', ['enabled' => 0], 'id=?', [$sid]);
+has($b->send(''), 'Door # or command', 'a door switched off by the sysop ends for visitors at once');
+ok($numOf($menu($b), 'Share Me') === '0', 'and is no longer listed for them');
+has($menu($a), 'switched off by the sysop', 'the owner is told why');
+$db->update('doors', ['enabled' => 1], 'id=?', [$sid]);
+// an upgrade keeps the sharing choice; unsharing makes it private again and keeps the saves
+$menu($a); has($upload($a, $mk(['door.md' => str_replace('0.1', '0.2', $shareMan), 'scenes/a.md' => "# start\nv2 visit {visits + 1}\n@set visits += 1\n@pause\n@exit\n"])), 'passed validation', 'owner uploads a new version');
+ok((int)$db->val('SELECT shared FROM doors WHERE id=?', [$sid]) === 1, 'an upgrade keeps the door shared');
+$s = $menu($b); $b->send($numOf($s, 'Share Me')); has($b->send(''), 'v2 visit 4', 'visitors get the new version with their old saves');
+$s = $menu($a); $a->send('S'); has($a->send($numOf($s, 'Share Me')), 'is private again', 'owner unshares');
+has($b->send(''), 'Door # or command', 'a visitor inside an unshared door is returned to the menu');
+ok($numOf($menu($b), 'Share Me') === '0', 'and it is gone from their list');
+ok((int)$db->val('SELECT COUNT(*) FROM door_state WHERE door_id=? AND user_id>0', [$sid]) === 2, 'saved games survive unsharing');
+// the full reference can be read inside the BBS
+$menu($a); $out = $a->send('R');
+has($out, 'How to write a door for', 'R pages the DoorScript reference'); has($out, 'scenes/*.md', 'with its content');
+ok(!str_contains($out, 'id: example'), 'without the manifest header');
+$ref = NN\Screens\Doors::reference();
+ok(max(array_map(static fn($l) => mb_strlen(NN\Ansi::strip($l)), $ref)) <= 79, 'every reference line fits an 80-column screen');
+ok(str_contains(implode("\n", $ref), 'Private or shared'), 'the reference explains sharing');
+has(implode("\n", array_map('rtrim', file(dirname(__DIR__) . '/app/art/doorhelp.ans'))), 'Getting your door onto the board', 'the help screen explains uploading');
+
+// bundled art must fit an 80-column screen (the example door's banner once ran to 89 columns)
+foreach (array_merge(glob(dirname(__DIR__) . '/doors/*/art/*'), glob(dirname(__DIR__) . '/app/art/*')) as $f) {
+    $w = max(array_map(static fn($l) => mb_strlen(preg_replace('/\x1b\[[0-9;]*[A-Za-z]|@frame.*/', '', NN\Ansi::strip(rtrim($l, "\r\n")))), file($f)));
+    ok($w <= 79, 'art fits 80 columns: ' . substr($f, strlen(dirname(__DIR__)) + 1) . " ($w)");
+}
