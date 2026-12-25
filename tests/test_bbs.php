@@ -157,3 +157,21 @@ ok(!str_contains($s2->send('W') . $s2->send(''), 'PAGE:'), 'not again');
 has($s2->send('P'), 'You are the sysop', 'the sysop cannot page themselves'); $s2->send('');
 $a->seq('P', 'two', ''); $a->seq('P', 'three', '');
 has($a->send('P'), 'several times already', 'pages are limited per caller'); $a->send('');
+
+// --- the user editor changes every attribute
+$plainOut = static fn(string $o): string => preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $o);
+$s2->send(null, ['hello' => true]); $s2->send('S');
+$o = $plainOut($s2->seq('U', 'Acid Burn'));
+ok(str_contains($o, 'E-mail: acidburn@example.com') && str_contains($o, 'From:   Testville, TS') && str_contains($o, 'Joined:'), 'the user editor shows e-mail, location and dates');
+$w = 0; foreach (preg_split('/\r?\n/', $o) as $l) $w = max($w, mb_strlen($l)); ok($w <= 79, "and fits the screen ($w)");
+has($s2->seq('E', 'not-an-address'), 'does not look like', 'a bad e-mail is refused');
+has($s2->seq('E', 'burn@example.org'), 'E-mail changed', 'e-mail can be changed'); ok($db->val("SELECT email FROM users WHERE handle_lc='acid burn'") === 'burn@example.org', 'and is stored');
+has($s2->seq('F', 'New York, NY'), 'Location changed', 'location can be changed'); ok($db->val("SELECT location FROM users WHERE handle_lc='acid burn'") === 'New York, NY', 'and is stored');
+has($s2->seq('F', ''), 'Not changed', 'ENTER keeps the old value');
+has($s2->seq('H', 'Cereal'), 'already has that handle', 'a handle in use is refused');
+has($s2->seq('H', 'x'), '2-20 characters', 'a malformed handle is refused');
+$aid = (int)$db->val("SELECT id FROM users WHERE handle_lc='acid burn'"); $posts = (int)$db->val('SELECT COUNT(*) FROM messages WHERE from_id=?', [$aid]);
+has($s2->seq('H', 'Kate Libby'), 'Handle changed', 'a handle can be changed');
+ok((int)$db->val("SELECT id FROM users WHERE handle_lc='kate libby'") === $aid && !$db->val("SELECT 1 FROM users WHERE handle_lc='acid burn'"), 'the account answers to the new handle only');
+ok($posts > 0 && (int)$db->val("SELECT COUNT(*) FROM messages WHERE from_id=? AND from_name='Kate Libby'", [$aid]) === $posts, 'and the name on their messages follows');
+$s2->send('Q');

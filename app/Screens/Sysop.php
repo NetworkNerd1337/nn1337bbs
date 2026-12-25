@@ -66,15 +66,55 @@ final class Sysop extends Screen
     }
     public function s_user(?string $in): void
     {
-        $a = $this->a; $u = $a->db->one('SELECT * FROM users WHERE handle_lc=?', [mb_strtolower(trim((string)$in))]);
+        $u = $this->a->db->one('SELECT * FROM users WHERE handle_lc=?', [mb_strtolower(trim((string)$in))]);
         if (!$u) { $this->back('|12No such user.'); return; }
-        $d = &$this->d(); $d['uid'] = (int)$u['id'];
+        $this->showUser((int)$u['id']);
+    }
+    private function showUser(int $uid, string $msg = ''): void
+    {
+        $a = $this->a; $u = $a->db->one('SELECT * FROM users WHERE id=?', [$uid]);
+        if (!$u) { $a->go('Sysop', 'start'); return; }
+        $d = &$this->d(); $d['uid'] = $uid;
+        $a->ln(); if ($msg !== '') { $a->ln(" $msg|07"); $a->ln(); }
+        $a->ln('|03 Handle: |15' . $this->e($u['handle']) . '  |03Level: |15' . $u['level'] . '  |03MFA: |07' . ((int)$u['totp_enabled'] ? 'on' : 'OFF') . '  |03Locked: |07' . ((int)$u['locked'] ? '|12YES' : 'no'));
+        $a->ln('|03 E-mail: |07' . $this->e($u['email']));
+        $a->ln('|03 From:   |07' . $this->e($u['location']));
+        $a->ln('|03 Calls: |07' . $u['calls'] . '  |03Posts: |07' . $u['posts'] . '  |03Joined: |07' . gmdate('Y-m-d', (int)$u['created_at']) . '  |03Last on: |07' . ((int)$u['last_on'] ? gmdate('Y-m-d H:i', (int)$u['last_on']) . ' UTC' : 'never'));
         $a->ln();
-        $a->ln('|03 Handle: |15' . $this->e($u['handle']) . '  |03E-mail: |07' . $this->e($u['email']) . '  |03From: |07' . $this->e($u['location']));
-        $a->ln('|03 Level: |15' . $u['level'] . '  |03Calls: |07' . $u['calls'] . '  |03Posts: |07' . $u['posts'] . '  |03MFA: |07' . ((int)$u['totp_enabled'] ? 'on' : 'OFF') . '  |03Locked: |07' . ((int)$u['locked'] ? '|12YES' : 'no'));
-        $a->ln();
-        $a->w('|08[|14L|08]|03evel |08[|14K|08]|03 lock/unlock |08[|14R|08]|03eset password |08[|14M|08]|03 reset MFA |08[|14Q|08]|03uit|14: |07');
+        $a->ln('|08 [|14H|08]|03andle  |08[|14E|08]|03-mail  |08[|14F|08]|03rom (city, state)  |08[|14L|08]|03evel  |08[|14K|08]|03 lock/unlock');
+        $a->w('|08 [|14R|08]|03eset password  |08[|14M|08]|03 reset MFA  |08[|14Q|08]|03uit|14: |07');
         $a->ask('ucmd', 'key');
+    }
+    public function s_uhandle(?string $in): void
+    {
+        $a = $this->a; $uid = (int)($this->d()['uid'] ?? 0); $h = trim(preg_replace('/\s+/', ' ', (string)$in));
+        $u = $a->db->one('SELECT * FROM users WHERE id=?', [$uid]);
+        if (!$u || $h === '' || $h === $u['handle']) { $this->showUser($uid, '|08Not changed.'); return; }
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9 _.\-]{1,19}$/', $h)) { $this->showUser($uid, '|12Handles are 2-20 characters: letters, digits, space, _ . -'); return; }
+        if ($a->db->val('SELECT 1 FROM users WHERE handle_lc=? AND id<>?', [strtolower($h), $uid])) { $this->showUser($uid, '|12Another caller already has that handle.'); return; }
+        $a->db->update('users', ['handle' => $h, 'handle_lc' => strtolower($h)], 'id=?', [$uid]);
+        // the handle is copied onto what the caller wrote, so those copies follow the rename
+        $a->db->update('messages', ['from_name' => $h], 'from_id=?', [$uid]);
+        $a->db->update('messages', ['to_name' => $h], 'to_id=?', [$uid]);
+        $a->db->update('files', ['uploader' => $h], 'uploader_id=?', [$uid]);
+        $a->db->update('oneliners', ['handle' => $h], 'user_id=?', [$uid]);
+        $a->db->update('callers', ['handle' => $h], 'user_id=?', [$uid]);
+        $a->db->update('pages', ['handle' => $h], 'from_id=?', [$uid]);
+        if ($uid === (int)$a->user['id']) $a->reloadUser();
+        $this->showUser($uid, '|10Handle changed. The caller logs on with the new one from now on.');
+    }
+    public function s_uemail(?string $in): void
+    {
+        $a = $this->a; $uid = (int)($this->d()['uid'] ?? 0); $e = trim((string)$in);
+        if ($e === '') { $this->showUser($uid, '|08Not changed.'); return; }
+        if (strlen($e) > 120 || !filter_var($e, FILTER_VALIDATE_EMAIL)) { $this->showUser($uid, '|12That does not look like an e-mail address.'); return; }
+        $a->db->update('users', ['email' => $e], 'id=?', [$uid]); $this->showUser($uid, '|10E-mail changed.');
+    }
+    public function s_uloc(?string $in): void
+    {
+        $a = $this->a; $uid = (int)($this->d()['uid'] ?? 0); $l = mb_substr(trim((string)$in), 0, 40);
+        if ($l === '') { $this->showUser($uid, '|08Not changed.'); return; }
+        $a->db->update('users', ['location' => $l], 'id=?', [$uid]); $this->showUser($uid, '|10Location changed.');
     }
     public function s_ucmd(?string $in): void
     {
@@ -83,6 +123,9 @@ final class Sysop extends Screen
         if (!$u) { $a->go('Sysop', 'start'); return; }
         switch ($k) {
             case 'L': $this->askLine('New security level (10=user, 255=sysop)', 'ulevel', 3); return;
+            case 'H': $this->askLine('New handle (ENTER to keep)', 'uhandle', 20); return;
+            case 'E': $this->askLine('New e-mail address (ENTER to keep)', 'uemail', 120); return;
+            case 'F': $this->askLine('Calling from (ENTER to keep)', 'uloc', 40); return;
             case 'K':
                 if ($uid === (int)$a->user['id']) { $this->back('|12You cannot lock yourself out.'); return; }
                 $a->db->update('users', ['locked' => (int)$u['locked'] ? 0 : 1], 'id=?', [$uid]);
