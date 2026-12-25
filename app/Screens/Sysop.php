@@ -21,8 +21,8 @@ final class Sysop extends Screen
     public function s_start(?string $in): void
     {
         $a = $this->a; $a->S['d'] = [];
-        $this->menu('Sysop Menu', ['U' => 'User Editor', 'L' => 'List Users', 'N' => 'Post News', 'K' => 'Kill a News Item', 'B' => 'Add / Edit / Delete Bulletin', 'C' => 'Add Message Conference',
-            'A' => 'Add File Area', 'F' => 'Approve Uploaded Files', 'X' => 'Delete a File', 'D' => 'Door Manager', 'Q' => 'Quit to Main Menu'], 'Sysop Command');
+        $this->menu('Sysop Menu', ['U' => 'User Editor', 'L' => 'List Users', 'N' => 'Post News', 'K' => 'Kill a News Item', 'B' => 'Add / Edit / Delete Bulletin', 'C' => 'Message Conferences',
+            'A' => 'File Areas', 'F' => 'Approve Uploaded Files', 'X' => 'Delete a File', 'D' => 'Door Manager', 'Q' => 'Quit to Main Menu'], 'Sysop Command');
         $a->raw("\r\x1b[K");
         $pending = (int)$a->db->val('SELECT COUNT(*) FROM files WHERE approved=0');
         $a->ln('|03 Users: |15' . $a->db->val('SELECT COUNT(*) FROM users') . '  |03Messages: |15' . $a->db->val('SELECT COUNT(*) FROM messages') . '  |03Calls: |15' . $a->db->val('SELECT COUNT(*) FROM callers') . '  |03Uploads waiting: ' . ($pending ? '|14' : '|15') . $pending . '|07');
@@ -40,8 +40,8 @@ final class Sysop extends Screen
                 foreach ($a->db->all('SELECT id, title FROM news ORDER BY id DESC LIMIT 15') as $n) $a->ln('   |14' . Ansi::pad((string)$n['id'], 5) . '|07' . $this->e($n['title']));
                 $this->askLine('News # to delete', 'nkill', 6); break;
             case 'B': $this->askLine('Bulletin number (1-99)', 'bnum', 2); break;
-            case 'C': $this->askLine('New conference name', 'cname', 40); break;
-            case 'A': $this->askLine('New file area name', 'aname', 40); break;
+            case 'C': $this->groups('conferences'); break;
+            case 'A': $this->groups('file_areas'); break;
             case 'L': $this->users(); break;
             case 'F': $this->files(); break;
             case 'X': $this->allFiles(); break;
@@ -82,7 +82,7 @@ final class Sysop extends Screen
         $a->ln('|03 Calls: |07' . $u['calls'] . '  |03Posts: |07' . $u['posts'] . '  |03Joined: |07' . gmdate('Y-m-d', (int)$u['created_at']) . '  |03Last on: |07' . ((int)$u['last_on'] ? gmdate('Y-m-d H:i', (int)$u['last_on']) . ' UTC' : 'never'));
         $a->ln();
         $a->ln('|08 [|14H|08]|03andle  |08[|14E|08]|03-mail  |08[|14F|08]|03rom (city, state)  |08[|14L|08]|03evel  |08[|14K|08]|03 lock/unlock');
-        $a->w('|08 [|14R|08]|03eset password  |08[|14M|08]|03 reset MFA  |08[|14Q|08]|03uit|14: |07');
+        $a->w('|08 [|14R|08]|03eset password  |08[|14M|08]|03 reset MFA  |08[|14D|08]|03elete account  |08[|14Q|08]|03uit|14: |07');
         $a->ask('ucmd', 'key');
     }
     public function s_uhandle(?string $in): void
@@ -102,6 +102,22 @@ final class Sysop extends Screen
         $a->db->update('pages', ['handle' => $h], 'from_id=?', [$uid]);
         if ($uid === (int)$a->user['id']) $a->reloadUser();
         $this->showUser($uid, '|10Handle changed. The caller logs on with the new one from now on.');
+    }
+    public function s_udel(?string $in): void
+    {
+        $a = $this->a; $uid = (int)($this->d()['uid'] ?? 0); $u = $a->db->one('SELECT * FROM users WHERE id=?', [$uid]);
+        if (!$u) { $a->go('Sysop', 'start'); return; }
+        if ($uid === (int)$a->user['id'] || (int)$u['level'] >= App::SYSOP || mb_strtolower(trim((string)$in)) !== $u['handle_lc']) { $this->showUser($uid, '|08Nothing was deleted.'); return; }
+        foreach ($a->db->all('SELECT * FROM doors WHERE owner_id=?', [$uid]) as $door) Package::delete($a->db, $a->storage(), $door);
+        foreach ($a->db->all('SELECT id FROM conferences WHERE is_mail=1') as $c) $a->db->q('DELETE FROM messages WHERE conf_id=? AND (to_id=? OR from_id=?)', [(int)$c['id'], $uid, $uid]);
+        $a->db->update('messages', ['from_id' => 0], 'from_id=?', [$uid]);
+        $a->db->update('messages', ['to_id' => 0], 'to_id=?', [$uid]);
+        $a->db->update('files', ['uploader_id' => 0], 'uploader_id=?', [$uid]);
+        $a->db->update('oneliners', ['user_id' => 0], 'user_id=?', [$uid]);
+        $a->db->update('callers', ['user_id' => 0], 'user_id=?', [$uid]);
+        foreach (['door_state' => 'user_id', 'msg_ptrs' => 'user_id', 'backup_codes' => 'user_id', 'sessions' => 'user_id', 'pages' => 'from_id'] as $t => $col) $a->db->q("DELETE FROM $t WHERE $col=?", [$uid]);
+        $a->db->q('DELETE FROM users WHERE id=?', [$uid]);
+        $this->back('|10Account ' . $this->e($u['handle']) . ' deleted.');
     }
     public function s_uemail(?string $in): void
     {
@@ -124,6 +140,12 @@ final class Sysop extends Screen
         switch ($k) {
             case 'L': $this->askLine('New security level (10=user, 255=sysop)', 'ulevel', 3); return;
             case 'H': $this->askLine('New handle (ENTER to keep)', 'uhandle', 20); return;
+            case 'D':
+                if ($uid === (int)$a->user['id']) { $this->showUser($uid, '|12You cannot delete your own account.'); return; }
+                if ((int)$u['level'] >= App::SYSOP) { $this->showUser($uid, '|12That is a sysop account. Lower its level first.'); return; }
+                $a->ln(); $a->ln('|12 This removes the account, its private mail, game saves and any doors it uploaded.');
+                $a->ln('|07 Public messages and uploaded files stay on the board under the old name.');
+                $this->askLine('Type the handle again to delete it for good (ENTER to cancel)', 'udel', 20); return;
             case 'E': $this->askLine('New e-mail address (ENTER to keep)', 'uemail', 120); return;
             case 'F': $this->askLine('Calling from (ENTER to keep)', 'uloc', 40); return;
             case 'K':
@@ -200,12 +222,75 @@ final class Sysop extends Screen
     }
 
     // ------------------------------------------------- conferences and areas
+    /** One manager for both: $table is 'conferences' or 'file_areas'. */
+    private function groups(string $table, string $msg = ''): void
+    {
+        $a = $this->a; $conf = $table === 'conferences'; $d = &$this->d(); $d = ['table' => $conf ? 'conferences' : 'file_areas'];
+        $a->ln(); if ($msg !== '') { $a->ln(" $msg|07"); $a->ln(); }
+        $a->ln('|03   ' . Ansi::pad('#', 5) . Ansi::pad('Name', 30) . Ansi::pad('Level', 7) . Ansi::pad($conf ? 'Msgs' : 'Files', 7) . 'Description');
+        foreach ($a->db->all('SELECT * FROM ' . $d['table'] . ' ORDER BY id') as $g) {
+            $n = (int)$a->db->val($conf ? 'SELECT COUNT(*) FROM messages WHERE conf_id=?' : 'SELECT COUNT(*) FROM files WHERE area_id=?', [(int)$g['id']]);
+            $a->ln('   |14' . Ansi::pad((string)$g['id'], 5) . '|15' . Ansi::pad($this->e(mb_substr($g['name'], 0, 29)), 30) . '|07' . Ansi::pad((string)$g['min_level'], 7) . Ansi::pad((string)$n, 7)
+                . '|03' . $this->e(mb_substr($conf && (int)$g['is_mail'] ? '(private mail) ' . $g['descr'] : $g['descr'], 0, 27)));
+        }
+        $a->ln();
+        $a->ln('|07 Commands: |15A|07 add   |15E <#>|07 edit   |15D <#>|07 delete   |15ENTER|07 quit');
+        $this->askLine($conf ? 'Conference manager' : 'File area manager', 'gcmd', 10);
+    }
+    public function s_gcmd(?string $in): void
+    {
+        $a = $this->a; $d = &$this->d(); $table = ($d['table'] ?? '') === 'file_areas' ? 'file_areas' : 'conferences'; $conf = $table === 'conferences';
+        $c = strtoupper(trim((string)$in));
+        if ($c === 'A') { $this->askLine($conf ? 'New conference name' : 'New file area name', $conf ? 'cname' : 'aname', 40); return; }
+        if (!preg_match('/^([ED])\s*(\d+)$/', $c, $m)) { $a->go('Sysop', 'start'); return; }
+        $g = $a->db->one("SELECT * FROM $table WHERE id=?", [(int)$m[2]]);
+        if (!$g) { $this->groups($table, '|12Nothing has that number.'); return; }
+        $d['gid'] = (int)$g['id'];
+        if ($m[1] === 'E') { $this->askLine('Name (ENTER keeps "' . $this->e($g['name']) . '")', 'gename', 40); return; }
+        if ($conf && (int)$g['is_mail']) { $this->groups($table, '|12The private mail conference cannot be deleted.'); return; }
+        if ((int)$a->db->val($conf ? 'SELECT COUNT(*) FROM conferences WHERE is_mail=0' : 'SELECT COUNT(*) FROM file_areas') <= 1) { $this->groups($table, '|12That is the last one. Add another before deleting it.'); return; }
+        $n = (int)$a->db->val($conf ? 'SELECT COUNT(*) FROM messages WHERE conf_id=?' : 'SELECT COUNT(*) FROM files WHERE area_id=?', [(int)$g['id']]);
+        $a->w('|12 Delete |15' . $this->e($g['name']) . '|12 and the ' . $n . ($conf ? ' message(s)' : ' file(s)') . ' in it for good? |08(|14Y|08/|14N|08)|14: |07');
+        $a->ask('gdel', 'key');
+    }
+    public function s_gdel(?string $in): void
+    {
+        $a = $this->a; $d = $this->d(); $table = ($d['table'] ?? '') === 'file_areas' ? 'file_areas' : 'conferences'; $conf = $table === 'conferences';
+        $k = $this->key($in); $a->ln($this->e($k)); $id = (int)($d['gid'] ?? 0);
+        $g = $a->db->one("SELECT * FROM $table WHERE id=?", [$id]);
+        if ($k !== 'Y' || !$g || ($conf && (int)$g['is_mail'])) { $this->groups($table, '|08Nothing was deleted.'); return; }
+        if ($conf) { $a->db->q('DELETE FROM messages WHERE conf_id=?', [$id]); $a->db->q('DELETE FROM msg_ptrs WHERE conf_id=?', [$id]); }
+        else {
+            foreach ($a->db->all('SELECT stored FROM files WHERE area_id=?', [$id]) as $f) @unlink($a->storage('files') . '/' . basename($f['stored']));
+            $a->db->q('DELETE FROM files WHERE area_id=?', [$id]);
+        }
+        $a->db->q("DELETE FROM $table WHERE id=?", [$id]);
+        $this->groups($table, '|10Deleted ' . $this->e($g['name']) . '.');
+    }
+    public function s_gename(?string $in): void
+    {
+        $d = &$this->d(); $t = mb_substr(trim((string)$in), 0, 40); if ($t !== '') $d['name'] = $t;
+        $this->askLine('Description (ENTER keeps it, - clears it)', 'gedesc', 70);
+    }
+    public function s_gedesc(?string $in): void
+    {
+        $d = &$this->d(); $t = mb_substr(trim((string)$in), 0, 70); if ($t !== '') $d['descr'] = $t === '-' ? '' : $t;
+        $this->askLine('Minimum security level (ENTER keeps it)', 'gelevel', 3);
+    }
+    public function s_gelevel(?string $in): void
+    {
+        $a = $this->a; $d = $this->d(); $table = ($d['table'] ?? '') === 'file_areas' ? 'file_areas' : 'conferences';
+        $set = array_intersect_key($d, ['name' => 1, 'descr' => 1]);
+        if (trim((string)$in) !== '') $set['min_level'] = max(0, min(255, (int)$in));
+        if ($set) $a->db->update($table, $set, 'id=?', [(int)($d['gid'] ?? 0)]);
+        $this->groups($table, $set ? '|10Saved.' : '|08Not changed.');
+    }
     public function s_cname(?string $in): void { $this->named($in, 'conferences'); }
     public function s_aname(?string $in): void { $this->named($in, 'file_areas'); }
     private function named(?string $in, string $table): void
     {
         $t = trim((string)$in);
-        if ($t === '') { $this->a->go('Sysop', 'start'); return; }
+        if ($t === '') { $this->groups($table); return; }
         $d = &$this->d(); $d['name'] = mb_substr($t, 0, 40); $d['table'] = $table;
         $this->askLine('Description', 'ndesc', 70);
     }
@@ -218,7 +303,7 @@ final class Sysop extends Screen
     {
         $d = $this->d(); $table = ($d['table'] ?? '') === 'file_areas' ? 'file_areas' : 'conferences';
         $this->a->db->insert($table, ['name' => $d['name'], 'descr' => $d['descr'], 'min_level' => trim((string)$in) === '' ? 10 : max(0, min(255, (int)$in))]);
-        $this->back('|10Created.');
+        $this->groups($table, '|10Created.');
     }
 
     // ----------------------------------------------------------------- files

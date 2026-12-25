@@ -89,7 +89,7 @@ has($t->last['out'], 'Authenticator code', 'the temporary password as shown is a
 $s->seq('U', 'Cereal', 'K', ''); has($b->send('Q'), 'Enter your handle', 'locking a user disconnects them');
 $b->seq('Cereal', $m[1] ?? ''); has($b->log, 'Invalid handle or password', 'locked user cannot log on');
 $s->seq('U', 'Sysop', 'K'); has($s->log, 'cannot lock yourself', 'sysop cannot lock themselves out'); $s->send('');
-$s->seq('C', 'Test Conf', 'desc', ''); ok($db->val("SELECT COUNT(*) FROM conferences WHERE name='Test Conf'") == 1, 'sysop adds a conference');
+$s->seq('C', 'A', 'Test Conf', 'desc', '', ''); ok($db->val("SELECT COUNT(*) FROM conferences WHERE name='Test Conf'") == 1, 'sysop adds a conference');
 
 // --- settings: sensitive changes need password + fresh code
 $a->seq('Q', 'Y'); has($a->log, 'Two-factor: enabled', 'settings screen');
@@ -175,3 +175,38 @@ has($s2->seq('H', 'Kate Libby'), 'Handle changed', 'a handle can be changed');
 ok((int)$db->val("SELECT id FROM users WHERE handle_lc='kate libby'") === $aid && !$db->val("SELECT 1 FROM users WHERE handle_lc='acid burn'"), 'the account answers to the new handle only');
 ok($posts > 0 && (int)$db->val("SELECT COUNT(*) FROM messages WHERE from_id=? AND from_name='Kate Libby'", [$aid]) === $posts, 'and the name on their messages follows');
 $s2->send('Q');
+
+// --- conferences and file areas can be edited and deleted
+$s2->send(null, ['hello' => true]); $s2->send('S');
+$cid = (int)$db->val("SELECT id FROM conferences WHERE name='Test Conf'");
+$o = $plainOut($s2->send('C')); ok(str_contains($o, 'Test Conf') && str_contains($o, '(private mail)'), 'the conference manager lists every conference');
+$w = 0; foreach (preg_split('/\r?\n/', $o) as $l) $w = max($w, mb_strlen($l)); ok($w <= 79, "and fits the screen ($w)");
+$s2->seq("E $cid", 'Renamed Conf', '', '50');
+ok($db->one('SELECT name, descr, min_level FROM conferences WHERE id=?', [$cid]) == ['name' => 'Renamed Conf', 'descr' => 'desc', 'min_level' => 50], 'editing changes the name and level and keeps what was skipped');
+$mailId = (int)$db->val('SELECT id FROM conferences WHERE is_mail=1');
+has($s2->send("D $mailId"), 'cannot be deleted', 'the private mail conference cannot be deleted');
+$db->insert('messages', ['conf_id' => $cid, 'from_id' => 1, 'from_name' => 'Sysop', 'subject' => 'x', 'body' => 'y', 'created_at' => time()]);
+has($s2->send("D $cid"), 'and the 1 message(s)', 'deleting a conference says how much goes with it');
+has($s2->send('N'), 'Nothing was deleted', 'N keeps it'); $s2->send("D $cid"); has($s2->send('Y'), 'Deleted Renamed Conf', 'Y deletes it');
+ok(!$db->val('SELECT 1 FROM conferences WHERE id=?', [$cid]) && !$db->val('SELECT 1 FROM messages WHERE conf_id=?', [$cid]), 'with its messages');
+$s2->send('');
+$s2->seq('A', 'A', 'Scratch Area', 'tmp', '');
+$arId = (int)$db->val("SELECT id FROM file_areas WHERE name='Scratch Area'"); ok($arId > 0, 'a file area is added from the manager');
+file_put_contents($dir . '/files/doomed.bin', 'x'); $db->insert('files', ['area_id' => $arId, 'filename' => 'doomed.txt', 'stored' => 'doomed.bin', 'size' => 1, 'uploader_id' => 1, 'uploader' => 'Sysop', 'created_at' => time(), 'approved' => 1]);
+$s2->seq("E $arId", '', '-', ''); ok($db->val('SELECT descr FROM file_areas WHERE id=?', [$arId]) === '', 'a description can be cleared');
+$s2->send("D $arId"); $s2->send('Y');
+ok(!$db->val('SELECT 1 FROM file_areas WHERE id=?', [$arId]) && !is_file($dir . '/files/doomed.bin'), 'deleting a file area removes its files from disk');
+while ((int)$db->val('SELECT COUNT(*) FROM file_areas') > 1) $db->q('DELETE FROM file_areas WHERE id=?', [(int)$db->val('SELECT MAX(id) FROM file_areas')]);
+has($s2->send('D ' . $db->val('SELECT id FROM file_areas')), 'the last one', 'the last file area cannot be deleted'); $s2->send('');
+
+// --- deleting an account
+$kid = (int)$db->val("SELECT id FROM users WHERE handle_lc='kate libby'"); $pub = (int)$db->val('SELECT COUNT(*) FROM messages m JOIN conferences c ON c.id=m.conf_id WHERE c.is_mail=0 AND m.from_id=?', [$kid]);
+$db->insert('messages', ['conf_id' => $mailId, 'from_id' => 1, 'from_name' => 'Sysop', 'to_id' => $kid, 'to_name' => 'Kate Libby', 'subject' => 'private', 'body' => 'y', 'created_at' => time()]);
+$s2->seq('U', 'Sysop'); has($s2->send('D'), 'cannot delete your own', 'the sysop cannot delete their own account'); $s2->send('Q');
+$s2->seq('U', 'Kate Libby', 'D'); has($s2->send('wrong name'), 'Nothing was deleted', 'deleting needs the handle typed again'); 
+$s2->send('D'); has($s2->send('kate libby'), 'Account Kate Libby deleted', 'typing it deletes the account'); $s2->send('');
+ok(!$db->val('SELECT 1 FROM users WHERE id=?', [$kid]) && !$db->val('SELECT 1 FROM sessions WHERE user_id=?', [$kid]) && !$db->val('SELECT 1 FROM backup_codes WHERE user_id=?', [$kid]), 'the account, its sessions and backup codes are gone');
+ok(!$db->val('SELECT 1 FROM messages WHERE conf_id=? AND (to_id=? OR from_id=?)', [$mailId, $kid, $kid]) && !$db->val("SELECT 1 FROM messages WHERE subject='private'"), 'so is its private mail');
+ok((int)$db->val("SELECT COUNT(*) FROM messages m JOIN conferences c ON c.id=m.conf_id WHERE c.is_mail=0 AND m.from_name='Kate Libby' AND m.from_id=0") === $pub, 'public messages stay, under the old name');
+has($a->send(''), 'Enter your handle', 'and the deleted caller is disconnected');
+$n = new Caller($cfg, $db, '10.1.0.88'); nn_register($n, 'Kate Libby'); ok((int)$db->val("SELECT id FROM users WHERE handle_lc='kate libby'") > $kid, 'the handle can be registered again, as a new account');
