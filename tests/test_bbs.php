@@ -80,8 +80,12 @@ $st = json_decode((string)$db->val('SELECT state FROM sessions WHERE id=?', [$si
 $db->update('sessions', ['state' => json_encode($st)], 'id=?', [$sid]);
 ok(!str_contains($c2->send('1'), 'for good?'), 'a caller whose session is pointed at the sysop screen gets nowhere');
 $s->seq('N', 'Big news', 'something |14happened', '/S', ''); ok($db->val("SELECT COUNT(*) FROM news WHERE title='Big news'") == 1, 'sysop posts news');
-$s->seq('U', 'Cereal', 'R'); preg_match('/must be changed at next logon\): (\S+)/', $s->log, $m); $s->send('');
+$o = preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $s->seq('U', 'Cereal', 'R')); preg_match('/^\s+([a-z2-9]{4}(?:-[a-z2-9]{4}){3})\s*$/m', $o, $m); $s->send('');
 ok(!empty($m[1]) && (int)$db->val("SELECT must_change_pass FROM users WHERE handle_lc='cereal'") === 1, 'sysop resets a password to a one-time temporary one');
+$w = 0; foreach (preg_split('/\r?\n/', $o) as $l) $w = max($w, mb_strlen($l)); ok($w <= 79, "the temporary password is not wrapped by the screen edge ($w)");
+ok(password_verify($m[1] ?? '', (string)$db->val("SELECT pass_hash FROM users WHERE handle_lc='cereal'")), 'and what is shown is what was stored');
+$t = new Caller($cfg, $db, '10.1.0.33'); $t->send(); $t->seq('Cereal', $m[1] ?? '');
+has($t->last['out'], 'Authenticator code', 'the temporary password as shown is accepted at logon');
 $s->seq('U', 'Cereal', 'K', ''); has($b->send('Q'), 'Enter your handle', 'locking a user disconnects them');
 $b->seq('Cereal', $m[1] ?? ''); has($b->log, 'Invalid handle or password', 'locked user cannot log on');
 $s->seq('U', 'Sysop', 'K'); has($s->log, 'cannot lock yourself', 'sysop cannot lock themselves out'); $s->send('');
@@ -135,3 +139,39 @@ for ($i = 0; $i < NN\Screens\Messages::MAX_POSTS_PER_HOUR; $i++) $db->insert('lo
 has($a->send('/S'), 'was not saved', 'the limit is checked again when the message is saved');
 ok((int)$db->val('SELECT COUNT(*) FROM messages') === $m0 + 1, 'so it cannot be bypassed from inside the editor');
 $db->q("DELETE FROM login_attempts WHERE akey LIKE 'w:%'");
+
+// --- paging the sysop
+$db->q("DELETE FROM login_attempts WHERE akey LIKE 'w:%'"); $db->q('DELETE FROM sessions WHERE user_id=1');
+$a->send(null, ['hello' => true]);
+has($a->send('P'), 'not at the console', 'paging with no sysop online offers a comment instead'); $a->send('N');
+$s2 = new Caller($cfg, $db, '10.1.0.9'); $s2->send(); $s2->seq('Sysop', 'sysop password here');
+$db->update('users', ['totp_last_step' => 0], 'id=1'); $s2->send(NN\Totp::code($sec, intdiv(time(), 30)));
+$s2->send(null, ['hello' => true]);
+has($a->send('P'), 'Sysop is online on node', 'with the sysop online, paging says so');
+has($a->send('door |12broke'), 'left on the sysop', 'and leaves the page'); $a->send('');
+ok((int)$db->val('SELECT COUNT(*) FROM pages WHERE seen=0') === 1, 'one page is waiting');
+$o = preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $s2->send('W')); $o .= preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $s2->send(''));
+ok(str_contains($o, 'PAGE: Acid Burn on node') && str_contains($o, '"door |12broke"'), 'the sysop sees the page and its reason at the next menu, colour codes shown as plain text');
+ok((int)$db->val('SELECT COUNT(*) FROM pages WHERE seen=0') === 0, 'and it is shown once');
+ok(!str_contains($s2->send('W') . $s2->send(''), 'PAGE:'), 'not again');
+has($s2->send('P'), 'You are the sysop', 'the sysop cannot page themselves'); $s2->send('');
+$a->seq('P', 'two', ''); $a->seq('P', 'three', '');
+has($a->send('P'), 'several times already', 'pages are limited per caller'); $a->send('');
+
+// --- the user editor changes every attribute
+$plainOut = static fn(string $o): string => preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $o);
+$s2->send(null, ['hello' => true]); $s2->send('S');
+$o = $plainOut($s2->seq('U', 'Acid Burn'));
+ok(str_contains($o, 'E-mail: acidburn@example.com') && str_contains($o, 'From:   Testville, TS') && str_contains($o, 'Joined:'), 'the user editor shows e-mail, location and dates');
+$w = 0; foreach (preg_split('/\r?\n/', $o) as $l) $w = max($w, mb_strlen($l)); ok($w <= 79, "and fits the screen ($w)");
+has($s2->seq('E', 'not-an-address'), 'does not look like', 'a bad e-mail is refused');
+has($s2->seq('E', 'burn@example.org'), 'E-mail changed', 'e-mail can be changed'); ok($db->val("SELECT email FROM users WHERE handle_lc='acid burn'") === 'burn@example.org', 'and is stored');
+has($s2->seq('F', 'New York, NY'), 'Location changed', 'location can be changed'); ok($db->val("SELECT location FROM users WHERE handle_lc='acid burn'") === 'New York, NY', 'and is stored');
+has($s2->seq('F', ''), 'Not changed', 'ENTER keeps the old value');
+has($s2->seq('H', 'Cereal'), 'already has that handle', 'a handle in use is refused');
+has($s2->seq('H', 'x'), '2-20 characters', 'a malformed handle is refused');
+$aid = (int)$db->val("SELECT id FROM users WHERE handle_lc='acid burn'"); $posts = (int)$db->val('SELECT COUNT(*) FROM messages WHERE from_id=?', [$aid]);
+has($s2->seq('H', 'Kate Libby'), 'Handle changed', 'a handle can be changed');
+ok((int)$db->val("SELECT id FROM users WHERE handle_lc='kate libby'") === $aid && !$db->val("SELECT 1 FROM users WHERE handle_lc='acid burn'"), 'the account answers to the new handle only');
+ok($posts > 0 && (int)$db->val("SELECT COUNT(*) FROM messages WHERE from_id=? AND from_name='Kate Libby'", [$aid]) === $posts, 'and the name on their messages follows');
+$s2->send('Q');

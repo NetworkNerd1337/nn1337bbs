@@ -31,6 +31,7 @@ final class Schema
             installed_at INT NOT NULL, runs INT NOT NULL DEFAULT 0, shared INT NOT NULL DEFAULT 0",
         'door_state' => "door_id INT NOT NULL, user_id INT NOT NULL, data {TEXT} NOT NULL, updated_at INT NOT NULL, PRIMARY KEY (door_id, user_id)",
         'door_news' => "id {PK}, door_id INT NOT NULL, day INT NOT NULL, body VARCHAR(255) NOT NULL, created_at INT NOT NULL",
+        'pages' => "id {PK}, from_id INT NOT NULL, handle VARCHAR(32) NOT NULL, node INT NOT NULL, reason VARCHAR(60) NOT NULL DEFAULT '', created_at INT NOT NULL, seen INT NOT NULL DEFAULT 0",
         'oneliners' => "id {PK}, user_id INT NOT NULL, handle VARCHAR(32) NOT NULL, body VARCHAR(70) NOT NULL, created_at INT NOT NULL",
     ];
     private const INDEXES = [

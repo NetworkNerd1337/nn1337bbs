@@ -1,7 +1,7 @@
 ---
 name: Legend of the Crimson Packet
 id: locp
-version: 1.1
+version: 1.2
 author: NN1337 BBS
 description: Fantasy RPG. Hunt malware in the Dark Fiber Forest. Purge the Packet.
 entry: start
