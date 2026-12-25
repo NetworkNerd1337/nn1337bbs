@@ -89,10 +89,16 @@ final class Sysop extends Screen
                 $a->db->q('DELETE FROM sessions WHERE user_id=?', [$uid]);
                 $this->back('|10' . ((int)$u['locked'] ? 'Unlocked.' : 'Locked and disconnected.')); return;
             case 'R':
-                $tmp = rtrim(strtr(base64_encode(random_bytes(12)), '+/', 'xy'), '=');
+                // Lower-case letters and digits that cannot be mistaken for one another (no l/1, o/0, i), in groups:
+                // it is read off one screen and typed into another. 31^16 is about 79 bits.
+                $abc = 'abcdefghjkmnpqrstuvwxyz23456789'; $tmp = '';
+                for ($i = 0; $i < 16; $i++) $tmp .= ($i && $i % 4 === 0 ? '-' : '') . $abc[random_int(0, strlen($abc) - 1)];
                 $a->db->update('users', ['pass_hash' => password_hash($tmp, PASSWORD_DEFAULT), 'must_change_pass' => 1], 'id=?', [$uid]);
                 if ($uid !== (int)$a->user['id']) $a->db->q('DELETE FROM sessions WHERE user_id=?', [$uid]);
-                $this->back('|10Temporary password (shown once, must be changed at next logon): |15' . $tmp); return;
+                $a->ln(); $a->ln('|10 Temporary password for |15' . $this->e($u['handle']) . '|10 (shown once):');
+                $a->ln(); $a->ln('|15     ' . $tmp); $a->ln();
+                $a->ln('|07 Type it exactly as shown, dashes included: lower-case letters and digits only.');
+                $this->back('|07 The caller must choose a new password at the next logon.'); return;
             case 'M':
                 if ($uid === (int)$a->user['id']) { $this->back('|12Use Your Settings to re-key your own authenticator.'); return; }
                 $a->db->update('users', ['totp_enabled' => 0, 'totp_secret' => ''], 'id=?', [$uid]);

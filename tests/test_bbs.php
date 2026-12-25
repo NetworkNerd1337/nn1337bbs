@@ -80,8 +80,12 @@ $st = json_decode((string)$db->val('SELECT state FROM sessions WHERE id=?', [$si
 $db->update('sessions', ['state' => json_encode($st)], 'id=?', [$sid]);
 ok(!str_contains($c2->send('1'), 'for good?'), 'a caller whose session is pointed at the sysop screen gets nowhere');
 $s->seq('N', 'Big news', 'something |14happened', '/S', ''); ok($db->val("SELECT COUNT(*) FROM news WHERE title='Big news'") == 1, 'sysop posts news');
-$s->seq('U', 'Cereal', 'R'); preg_match('/must be changed at next logon\): (\S+)/', $s->log, $m); $s->send('');
+$o = preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $s->seq('U', 'Cereal', 'R')); preg_match('/^\s+([a-z2-9]{4}(?:-[a-z2-9]{4}){3})\s*$/m', $o, $m); $s->send('');
 ok(!empty($m[1]) && (int)$db->val("SELECT must_change_pass FROM users WHERE handle_lc='cereal'") === 1, 'sysop resets a password to a one-time temporary one');
+$w = 0; foreach (preg_split('/\r?\n/', $o) as $l) $w = max($w, mb_strlen($l)); ok($w <= 79, "the temporary password is not wrapped by the screen edge ($w)");
+ok(password_verify($m[1] ?? '', (string)$db->val("SELECT pass_hash FROM users WHERE handle_lc='cereal'")), 'and what is shown is what was stored');
+$t = new Caller($cfg, $db, '10.1.0.33'); $t->send(); $t->seq('Cereal', $m[1] ?? '');
+has($t->last['out'], 'Authenticator code', 'the temporary password as shown is accepted at logon');
 $s->seq('U', 'Cereal', 'K', ''); has($b->send('Q'), 'Enter your handle', 'locking a user disconnects them');
 $b->seq('Cereal', $m[1] ?? ''); has($b->log, 'Invalid handle or password', 'locked user cannot log on');
 $s->seq('U', 'Sysop', 'K'); has($s->log, 'cannot lock yourself', 'sysop cannot lock themselves out'); $s->send('');
