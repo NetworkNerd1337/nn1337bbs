@@ -8,6 +8,8 @@ use NN\Door\Package;
 
 final class Sysop extends Screen
 {
+    private const FILE_LIST = 60;   // rows shown by the delete-a-file list
+
     public function __construct(App $a)
     {
         parent::__construct($a);
@@ -19,12 +21,12 @@ final class Sysop extends Screen
     public function s_start(?string $in): void
     {
         $a = $this->a; $a->S['d'] = [];
-        $this->menu('Sysop Menu', ['U' => 'User Editor', 'N' => 'Post News', 'K' => 'Kill a News Item', 'B' => 'Add / Edit / Delete Bulletin', 'C' => 'Add Message Conference',
-            'A' => 'Add File Area', 'F' => 'Approve Uploaded Files', 'D' => 'Door Manager', 'Q' => 'Quit to Main Menu'], 'Sysop Command');
+        $this->menu('Sysop Menu', ['U' => 'User Editor', 'L' => 'List Users', 'N' => 'Post News', 'K' => 'Kill a News Item', 'B' => 'Add / Edit / Delete Bulletin', 'C' => 'Add Message Conference',
+            'A' => 'Add File Area', 'F' => 'Approve Uploaded Files', 'X' => 'Delete a File', 'D' => 'Door Manager', 'Q' => 'Quit to Main Menu'], 'Sysop Command');
         $a->raw("\r\x1b[K");
         $pending = (int)$a->db->val('SELECT COUNT(*) FROM files WHERE approved=0');
         $a->ln('|03 Users: |15' . $a->db->val('SELECT COUNT(*) FROM users') . '  |03Messages: |15' . $a->db->val('SELECT COUNT(*) FROM messages') . '  |03Calls: |15' . $a->db->val('SELECT COUNT(*) FROM callers') . '  |03Uploads waiting: ' . ($pending ? '|14' : '|15') . $pending . '|07');
-        $this->cmdPrompt('Sysop Command', (int)$a->user['expert'] ? 'UNKBCAFDQ' : '');
+        $this->cmdPrompt('Sysop Command', (int)$a->user['expert'] ? 'ULNKBCAFXDQ' : '');
         $a->ask('cmd', 'key');
     }
 
@@ -40,7 +42,9 @@ final class Sysop extends Screen
             case 'B': $this->askLine('Bulletin number (1-99)', 'bnum', 2); break;
             case 'C': $this->askLine('New conference name', 'cname', 40); break;
             case 'A': $this->askLine('New file area name', 'aname', 40); break;
+            case 'L': $this->users(); break;
             case 'F': $this->files(); break;
+            case 'X': $this->allFiles(); break;
             case 'D': $this->doors(); break;
             case 'Q': $a->go('Main', 'start'); break;
             default: $a->go('Sysop', 'start');
@@ -48,6 +52,18 @@ final class Sysop extends Screen
     }
 
     // ----------------------------------------------------------------- users
+    private function users(): void
+    {
+        $a = $this->a; $rows = $a->db->all('SELECT handle, level, location, calls, posts, created_at, last_on, locked FROM users ORDER BY handle_lc');
+        $out = ['', '|03 ' . Ansi::pad('Handle', 22) . Ansi::pad('Level', 7) . Ansi::pad('From', 20) . Ansi::pad('Calls', 7) . Ansi::pad('Joined', 10) . 'Last on', '|08 ' . str_repeat('─', 76)];
+        foreach ($rows as $u) {
+            $out[] = ' ' . ((int)$u['locked'] ? '|12' : '|15') . Ansi::pad($this->e(mb_substr($u['handle'], 0, 21)), 22) . ((int)$u['level'] >= App::SYSOP ? '|14' : '|07') . Ansi::pad((string)$u['level'], 7)
+                . '|07' . Ansi::pad($this->e(mb_substr($u['location'], 0, 19)), 20) . Ansi::pad((string)$u['calls'], 7) . '|08' . Ansi::pad(gmdate('y-m-d', (int)$u['created_at']), 10)
+                . ((int)$u['last_on'] ? gmdate('y-m-d', (int)$u['last_on']) : 'never') . ((int)$u['locked'] ? ' |12LOCKED' : '');
+        }
+        $out[] = ''; $out[] = '|03 ' . count($rows) . ' registered user(s). |08U on the sysop menu edits one.';
+        $a->pager($out, 'Sysop', 'start');
+    }
     public function s_user(?string $in): void
     {
         $a = $this->a; $u = $a->db->one('SELECT * FROM users WHERE handle_lc=?', [mb_strtolower(trim((string)$in))]);
@@ -172,6 +188,43 @@ final class Sysop extends Screen
         if ($n > 0) $a->db->update('files', ['approved' => 1], 'id=?', [(int)$f['id']]);
         else { @unlink($a->storage('files') . '/' . basename($f['stored'])); $a->db->q('DELETE FROM files WHERE id=?', [(int)$f['id']]); }
         $this->files();
+    }
+
+    /** Every file on the board, newest first, so the sysop can remove one after it was approved. */
+    private function allFiles(string $msg = ''): void
+    {
+        $a = $this->a;
+        $rows = $a->db->all('SELECT f.*, fa.name AS area FROM files f LEFT JOIN file_areas fa ON fa.id=f.area_id ORDER BY f.id DESC LIMIT ?', [self::FILE_LIST]);
+        if ($msg !== '') $a->ln(" $msg|07");
+        if (!$rows) { $this->back('|08There are no files on the board.'); return; }
+        $a->ln();
+        $a->ln('|03   ' . Ansi::pad('#', 5) . Ansi::pad('File', 25) . Ansi::pad('Size', 6) . Ansi::pad('Uploader', 15) . Ansi::pad('Area', 16) . Ansi::pad('Date', 9) . 'State');
+        foreach ($rows as $f) {
+            $a->ln('   |14' . Ansi::pad((string)$f['id'], 5) . '|11' . Ansi::pad($this->e(mb_substr($f['filename'], 0, 24)), 25) . '|07' . Ansi::pad(Files::size((int)$f['size']), 6)
+                . '|03' . Ansi::pad($this->e(mb_substr($f['uploader'], 0, 14)), 15) . '|07' . Ansi::pad($this->e(mb_substr((string)$f['area'], 0, 15)), 16)
+                . '|08' . Ansi::pad(gmdate('y-m-d', (int)$f['created_at']), 9) . ((int)$f['approved'] ? '|10live' : '|14waiting'));
+        }
+        $total = (int)$a->db->val('SELECT COUNT(*) FROM files');
+        if ($total > count($rows)) $a->ln('|08   Showing the newest ' . count($rows) . ' of ' . $total . '. An older file can still be deleted by its number.');
+        $a->ln(); $this->askLine('File # to delete (ENTER to quit)', 'fdel', 8);
+    }
+    public function s_fdel(?string $in): void
+    {
+        $a = $this->a; $f = $a->db->one('SELECT * FROM files WHERE id=?', [(int)$in]);
+        if (trim((string)$in) === '') { $a->go('Sysop', 'start'); return; }
+        if (!$f) { $this->allFiles('|12No file has that number.'); return; }
+        $d = &$this->d(); $d['fid'] = (int)$f['id'];
+        $a->w('|12 Delete |15' . $this->e($f['filename']) . '|12 uploaded by |15' . $this->e($f['uploader']) . '|12 for good? |08(|14Y|08/|14N|08)|14: |07');
+        $a->ask('fdelok', 'key');
+    }
+    public function s_fdelok(?string $in): void
+    {
+        $a = $this->a; $k = $this->key($in); $a->ln($this->e($k));
+        $f = $a->db->one('SELECT * FROM files WHERE id=?', [(int)($this->d()['fid'] ?? 0)]);
+        if ($k !== 'Y' || !$f) { $this->allFiles('|08Nothing was deleted.'); return; }
+        @unlink($a->storage('files') . '/' . basename($f['stored']));
+        $a->db->q('DELETE FROM files WHERE id=?', [(int)$f['id']]);
+        $this->allFiles('|10Deleted ' . $this->e($f['filename']) . '.');
     }
 
     // ----------------------------------------------------------------- doors
