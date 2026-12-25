@@ -139,3 +139,21 @@ for ($i = 0; $i < NN\Screens\Messages::MAX_POSTS_PER_HOUR; $i++) $db->insert('lo
 has($a->send('/S'), 'was not saved', 'the limit is checked again when the message is saved');
 ok((int)$db->val('SELECT COUNT(*) FROM messages') === $m0 + 1, 'so it cannot be bypassed from inside the editor');
 $db->q("DELETE FROM login_attempts WHERE akey LIKE 'w:%'");
+
+// --- paging the sysop
+$db->q("DELETE FROM login_attempts WHERE akey LIKE 'w:%'"); $db->q('DELETE FROM sessions WHERE user_id=1');
+$a->send(null, ['hello' => true]);
+has($a->send('P'), 'not at the console', 'paging with no sysop online offers a comment instead'); $a->send('N');
+$s2 = new Caller($cfg, $db, '10.1.0.9'); $s2->send(); $s2->seq('Sysop', 'sysop password here');
+$db->update('users', ['totp_last_step' => 0], 'id=1'); $s2->send(NN\Totp::code($sec, intdiv(time(), 30)));
+$s2->send(null, ['hello' => true]);
+has($a->send('P'), 'Sysop is online on node', 'with the sysop online, paging says so');
+has($a->send('door |12broke'), 'left on the sysop', 'and leaves the page'); $a->send('');
+ok((int)$db->val('SELECT COUNT(*) FROM pages WHERE seen=0') === 1, 'one page is waiting');
+$o = preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $s2->send('W')); $o .= preg_replace('/\x1b\[[0-9;]*[A-Za-z]/', '', $s2->send(''));
+ok(str_contains($o, 'PAGE: Acid Burn on node') && str_contains($o, '"door |12broke"'), 'the sysop sees the page and its reason at the next menu, colour codes shown as plain text');
+ok((int)$db->val('SELECT COUNT(*) FROM pages WHERE seen=0') === 0, 'and it is shown once');
+ok(!str_contains($s2->send('W') . $s2->send(''), 'PAGE:'), 'not again');
+has($s2->send('P'), 'You are the sysop', 'the sysop cannot page themselves'); $s2->send('');
+$a->seq('P', 'two', ''); $a->seq('P', 'three', '');
+has($a->send('P'), 'several times already', 'pages are limited per caller'); $a->send('');

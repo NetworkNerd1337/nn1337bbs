@@ -41,6 +41,15 @@ abstract class Screen
     protected function cmdPrompt(string $what, string $keys): void
     {
         $a = $this->a;
+        if ($a->isSysop()) {                                  // callers' pages wait here: nothing can be pushed to a caller who is not sending
+            $pages = $a->db->all('SELECT * FROM pages WHERE seen=0 AND created_at>=? ORDER BY id LIMIT ?', [$a->now - 3600, 5]);
+            foreach ($pages as $p) {
+                $a->ln(); $a->raw("\x07");
+                $a->ln('|14 *** PAGE: |15' . $this->e($p['handle']) . '|14 on node ' . (int)$p['node'] . ' paged you at ' . gmdate('H:i', (int)$p['created_at']) . ' UTC ***');
+                if ($p['reason'] !== '') $a->ln('|07     "' . $this->e($p['reason']) . '"');
+            }
+            if ($pages) { $a->db->q('UPDATE pages SET seen=1 WHERE seen=0'); $a->ln('|08     Answer by mail from the Message menu.|07'); }
+        }
         $a->ln();
         $a->w('|08[|03Node |11' . $a->node . '|08] [|03Time Left: |11' . $a->minutesLeft() . '|08] |15' . $what . ($keys ? " |08(|07$keys|08)" : '') . '|14: |07');
     }
