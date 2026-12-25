@@ -85,13 +85,18 @@ ENTER -> town
 ---
 |03  {pad("Name", 22)}{pad("Level", 7)}{pad("Calling", 14)}{pad("Status", 9)}{lpad("Experience", 13)}  Purges
 @set t.i = 1
-@while t.i <= 18 and ptop("exp", t.i) > 0
+@set t.shown = 0
+@while t.i <= 60 and t.shown < 18 and ptop("exp", t.i) > 0
 @set t.id = ptop("exp", t.i)
 @if pget(t.id, "init") == 1
+@set t.shown += 1
 @set t.c = pget(t.id, "cls")
   |10{pad(pname(t.id), 22)}|07{pad(str(pget(t.id, "lvl")), 7)}{pad(iif(t.c == 1, "Brute Forcer", iif(t.c == 2, "Cryptomancer", "Phreaker")), 14)}{iif(pget(t.id, "alive") == 1, "|10Alive    ", "|12Dead     ")}|07{lpad(num(pget(t.id, "exp")), 13)}  |12{pget(t.id, "purges")}
 @end
 @set t.i += 1
+@end
+@if t.shown == 0
+  |08No warrior has entered the realm yet. Be the first: |10E|08 on the title screen.
 @end
 ---
 @pause

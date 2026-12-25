@@ -76,10 +76,13 @@ Q -> bye
 |14  Hall of Fame |08- most wins
 ---
 @set t.i = 1
-@while t.i <= 10 and ptop("wins", t.i) > 0
+@while t.i <= 10 and pget(ptop("wins", t.i), "wins") > 0
 @set t.id = ptop("wins", t.i)
   |15{lpad(str(t.i), 2)}. |11{pad(pname(t.id), 24)}|07{lpad(str(pget(t.id, "wins")), 5)} wins
 @set t.i += 1
+@end
+@if t.i == 1
+  |08Nobody has beaten Pete yet.
 @end
 @pause
 

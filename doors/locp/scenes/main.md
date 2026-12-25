@@ -6,10 +6,18 @@
 @set g.day = sys.day
 @news "|08-=- |07A new day dawns over the Realm of Netheria |08-=-"
 @end
+@set t.np = 0
+@set t.i = 1
+@while t.i <= 200 and ptop("exp", t.i) > 0
+@if pget(ptop("exp", t.i), "init") == 1
+@set t.np += 1
+@end
+@set t.i += 1
+@end
 @if g.purged > 0
-|08        {pcount()} warrior(s) · |04the Packet has been purged |12{g.purged}|04x · Last hero: |12{g.hero}
+|08        {t.np} warrior(s) · |04the Packet has been purged |12{g.purged}|04x · Last hero: |12{g.hero}
 @else
-|08        A door game for |07{sys.bbs}|08 · {pcount()} warrior(s) · |04the Packet lives
+|08        A door game for |07{sys.bbs}|08 · {t.np} warrior(s) · |04the Packet lives
 @end
         |02(|10E|02)nter the realm   (|10I|02)nstructions   (|10L|02)ist warriors   (|10Q|02)uit
         |02Your choice, traveller? |07\

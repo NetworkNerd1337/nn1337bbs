@@ -30,12 +30,17 @@
 ---
 |03  {pad("#", 4)}{pad("Pilot", 22)}{pad("Rig", 18)}{lpad("Net worth", 14)}{lpad("Fights", 8)}  Hive
 @set t.i = 1
+@set t.shown = 0
 @while t.i <= 15 and ptop("worth", t.i) > 0
 @set t.id = ptop("worth", t.i)
 @if pget(t.id, "init") == 1
+@set t.shown += 1
   |15{pad(str(t.i), 4)}|11{pad(pname(t.id), 22)}|07{pad(cell("rigs", pget(t.id, "rig"), "name"), 18)}|14{lpad(num(pget(t.id, "worth")), 14)}|07{lpad(str(pget(t.id, "kills")), 8)}  |12{pget(t.id, "purges")}
 @end
 @set t.i += 1
+@end
+@if t.shown == 0
+  |08No pilot has entered the Net yet. Be the first: |11E|08 on the title screen.
 @end
 ---
 @pause

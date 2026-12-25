@@ -112,3 +112,10 @@ for ($round = 0; $round < 12; $round++) {
 }
 ok($errors === 0, "monkey test: $turns random turns without a door error");
 $p = $pv('Monkey'); ok(is_int($p['hp']) && $p['hp'] >= 0 && $p['gold'] >= 0 && $p['bank'] >= 0, 'stats stay sane (no negative gold or hit points)');
+
+// --- the warrior list and the title count only real warriors, and an empty list says so
+[$cfg2, $db2] = nn_test_env();
+$v = new Caller($cfg2, $db2, '10.9.0.1'); nn_register($v, 'Visitor');
+$o = $v->send('D'); preg_match('/\[\s*(\d+)\]\s+Legend of the Crimson Packet/', $o, $mm);
+has($v->send($mm[1]), '0 warrior(s)', 'the title does not count a visitor as a warrior');
+has($v->send('L'), 'No warrior has entered the realm yet', 'an empty warrior list says so');
